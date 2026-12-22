@@ -9,7 +9,7 @@
 
 *A free, open-source app by **Crocbyte**.*
 
-A desktop app for working with several [Claude Code](https://claude.com/claude-code) sessions at once.
+A desktop app for working with several Local AI Agents or [Claude Code](https://claude.com/claude-code) sessions at once.
 Each project gets **roles** (one session per job — designer, reviewer, tester…), **teams**, **handoffs**
 between roles, **token budgets** and **auto-talk**, on a board you can see at a glance. Everything runs
 on your computer and uses your own Claude Code login.
