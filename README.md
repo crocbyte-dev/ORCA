@@ -40,7 +40,7 @@ Built with Tauri 2, Svelte 5 and Rust.
 
 ## Download
 
-Installers for **Linux** (`.deb`, `.AppImage`) and **Windows** (`.exe`) are attached to each [release](../../releases). They are built automatically by GitHub Actions when a version tag is pushed.
+Installers for **Linux** (`.deb`, `.AppImage`) and **Windows** (`.exe`) are attached to each [release](https://github.com/crocbyte-dev/ORCA/releases). They are built automatically by GitHub Actions when a version tag is pushed.
 
 - Linux is the tested platform.
 - **Windows support is new and untested.** The app, chat view, projects and providers are meant to work, but live-session detection (the "running elsewhere" warning, the background agents list) is Linux-only for now and shows nothing on Windows. Reports welcome.
@@ -48,7 +48,8 @@ Installers for **Linux** (`.deb`, `.AppImage`) and **Windows** (`.exe`) are atta
 ## Build and run
 
 ```sh
-cd app
+git clone https://github.com/crocbyte-dev/ORCA.git
+cd ORCA/app
 npm install
 npm run tauri dev                      # development
 npm run tauri build -- --no-bundle     # release binary: src-tauri/target/release/orca
