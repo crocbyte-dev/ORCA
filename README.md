@@ -88,7 +88,7 @@ Issues and pull requests are welcome. Run `npm run test:all` before sending one.
 
 ## How it was made
 
-ORCA was built with [Claude](https://claude.ai) (Anthropic's AI, through Claude Code), with direction, design decisions, testing and review by Crocbyte. The AI wrote most of the code; a person decided what to build, ran it on real projects and sent back what was wrong. It has automated tests, but it is hobby software made this way — read the code and the permission modes before you trust it with anything important, and please report bugs.
+ORCA was built with [Claude](https://claude.ai) (Anthropic's AI, through Claude Code), with direction, design decisions, testing and review by Crocbyte. Read the code and the permission modes before you trust it with anything important, and please report bugs.
 
 ## About & licenses
 
