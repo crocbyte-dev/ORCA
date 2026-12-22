@@ -1,0 +1,8 @@
+# build output
+node_modules/
+dist/
+target/
+# local-only
+dev-backups/
+.sandbox/
+*.tar.gz

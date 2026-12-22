@@ -1,0 +1,30 @@
+[package]
+name = "orca"
+description = "ORCA — orchestrated Claude Code sessions"
+version = "1.8.0"
+edition = "2021"
+
+[lib]
+name = "orca_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+portable-pty = "0.9"
+dirs = "6"
+uuid = { version = "1", features = ["v4"] }
+memchr = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+arboard = { version = "3", default-features = false, features = ["image-data"] }
+png = "0.18"
+base64 = "0.22"
+ureq = { version = "2", features = ["json"] }
+
+[dev-dependencies]
+tempfile = "3"
