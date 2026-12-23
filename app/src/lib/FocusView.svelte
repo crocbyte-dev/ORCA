@@ -4,8 +4,9 @@
     app, currentProject, currentRole, focusedTab, roleTab, visibleSessions, sessionTitle, openSession, newChatInNode,
     openNode, closeTab, restartTab, termSlot, roleStatus, linksOf, deliverToNode, nodeBudget, nodeAgentUsage,
     overrideToday, openNewChat, linkOf, chooseLink, historyOf, liveOf, setMode, ago, sessionBudget, teamMemberIds, pickAndAttach, confirmCloseTab,
+    projectLook, roleLook, sessionLook,
   } from './state.svelte.js';
-  import { accentOf, fmtTokens, shortModel, STATUS_LABEL, isTeam, memberOf } from './logic.js';
+  import { fmtTokens, shortModel, STATUS_LABEL, isTeam, memberOf } from './logic.js';
   import Icon from './Icon.svelte';
   import ViewSwitch from './ViewSwitch.svelte';
 
@@ -40,10 +41,11 @@
   const agents = $derived(node ? nodeAgentUsage(node) : []);
   const unlinked = $derived(app.page === 'session' && shown ? historyOf(shown.sessionId) : null);
 
+  const look = $derived(shown ? sessionLook(shown.sessionId) : node ? roleLook(project, node) : projectLook(project));
   const tabOf = (sid) => app.tabs.find((t) => t.sessionId === sid);
 </script>
 
-<section class="focus" style="--accent: {accentOf(project)}">
+<section class="focus" data-theme={look.theme} style="--accent: {look.accent}">
   {#if !node && app.page !== 'session'}
     <div class="empty-state">
       <Icon name="focus" size={34} stroke={1.2} />
@@ -51,7 +53,7 @@
       <p>{project ? 'Choose a role in the sidebar, or add one with ＋ next to the project.' : 'Open a session from the Library, or pick a role in a project.'}</p>
     </div>
   {:else}
-    <header class="bar">
+    <header class="bar" data-ctx={shown ? `tab:${shown.termId}` : node ? `role:${project.id}/${node.id}` : null}>
       {#if node}
         <span class="stripe"></span>
         <span class="title" title={node.label}>{node.label}</span>
@@ -59,7 +61,7 @@
         <div class="tabs" role="tablist" aria-label="{node.label} sessions">
           {#each sessions as s (s.id)}
             {@const t = tabOf(s.id)}
-            <div class="tab" class:on={shown?.sessionId === s.id} role="presentation">
+            <div class="tab" class:on={shown?.sessionId === s.id} role="presentation" data-ctx={t ? `tab:${t.termId}` : `chat:${s.id}`}>
               <button role="tab" aria-selected={shown?.sessionId === s.id} class="tab-btn ellipsis" title={sessionTitle(s.id)} onclick={() => openSession(s.id, s.cwd)}>
                 {#if t?.started && !t.exited}<span class="live"></span>{/if}
                 {#if app.sending[s.id]}<span title="Waiting to type the {app.sending[s.id]}">⏳</span>{/if}

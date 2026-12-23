@@ -45,7 +45,7 @@
     first = req.first ?? '';
     files = req.files ?? [];
     if (req.opts) ({ model = model, effort = effort, mode = mode } = { model: req.opts.model ?? model, effort: req.opts.effort ?? effort, mode: req.opts.mode ?? mode });
-    where = d.where ?? 'tab';
+    where = req.where ?? d.where ?? 'tab';
     roleId = '';
     addDirs = [];
     more = false;

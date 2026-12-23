@@ -67,6 +67,14 @@ storage tests point the registry at that folder instead of `~/.config/agentic-sa
 
 ## 2. Manual checklist (UI)
 
+### ORCA 1.9 (right-click menus, own themes)
+- [ ] Right-click a chat (sidebar, tab, Home recent, All sessions), a project, a role (sidebar + board), chat text, a text box, the terminal: a fitting menu opens; Escape or a click elsewhere closes it
+- [ ] Theme: a colour, a custom colour and a full theme apply at once and are still there after a restart; "Same as the app" clears it
+- [ ] A chat without its own theme takes its role's, then its project's; split panes can each have a different one
+- [ ] Open in split: left, right, top, bottom
+- [ ] Rename and Delete (asks first, goes to the Trash; an open chat must be closed first)
+- [ ] Copy button: inside a one-line code block, and rides down a long one without leaving it
+
 ### ORCA 1.0 (2026-12-18) — the redesign
 - [ ] `orca` / ORCA in the app menu opens on Projects (cards in project colours, live status, tokens today)
 - [ ] Sidebar: Library (All / Unlinked / Archived), Projects → roles with status dots and ✉ badges; drag a Library session onto a role links it
@@ -220,3 +228,4 @@ Run before calling a phase done. Mark ✅ / ❌ and note what happened.
 | 2026-12-19 | ORCA 1.3 (chat UI default + Chat/Terminal switch, right-angle links) | 128 JS + 147 Rust pass | self-tested live with a Haiku session: permission, tools, markdown, image paste, view switching, Board window, routed links | fixed: chat opened mid-history, long composer hint, pasted-image chip names |
 | 2026-12-19 | ORCA 1.3.1 (7 fixes from the Android run) | 132 JS + 147 Rust pass | checked in app: old-message cards, hover ✕, status.json | permission-wait title not triggered live |
 | 2026-12-20 | ORCA 1.4 (tab strip, split view, model/effort/mode pickers, usage bars, suggestions, edit prompt, file viewer, auto-scroll) | 147 JS + 150 Rust pass | self-tested live (Haiku): / and @ menus, suggestions, edit→fork, drag tab→split right, 2×2, Auto mode write, effort high, MD + PDF viewer | fixed: blank model label, scroll lost after moving a chat, HTML5 drag didn't work (now pointer drag), layout ‘one’ stayed in split, single ~ strikethrough, pdf.js destroy |
+| 2026-12-23 | ORCA 1.9.0 (right-click menus, own themes, open in split, Copy button) | 164 JS + 155 Rust pass | self-tested in the isolated window | fixed: terminal right-click pasted at once, Enter in a confirm dialog, cut-off dialog buttons, empty page after closing a tab |

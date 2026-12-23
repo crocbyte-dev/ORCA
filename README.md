@@ -24,13 +24,14 @@ Built with Tauri 2, Svelte 5 and Rust.
 - **Budgets** — per-role daily token limits, with warnings sent to the session at 50 / 80 / 95 %.
 - **Its own chat view** — formatted replies, tool cards with diffs, permission buttons, attachments, `/` commands and `@` files, edit-and-resend a prompt, Markdown / PDF viewer. Every session can switch to the plain Claude Code terminal.
 - **Tabs and split view** — open chats from any project side by side (1, 2 or 4 panes).
+- **Right-click menus** — on chats, tabs, projects, roles, text and the terminal: open in split, rename, copy, theme, delete.
 - **New chat without a project** — pick any folder, model, effort and permission mode; or type into the box on the Home screen.
 - **Sidebar** — every chat grouped by folder or date, filter, drag a chat to split or onto a role.
 - **Usage bars** — 5-hour and weekly usage with reset time and pace.
 - **Claude account** — see who is signed in; sign in / out (Claude Code's own `claude auth`; ORCA stores nothing).
 - **Live model and agent lists** — taken from Claude Code itself, so new models appear without an ORCA update.
 - **Other AI** — run a chat on a local model or another service (see below).
-- **Themes** — six, including a light one.
+- **Themes** — six, including a light one, plus your own colour or theme for any project, role or chat.
 
 ## Requirements
 

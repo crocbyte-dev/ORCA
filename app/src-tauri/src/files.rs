@@ -63,8 +63,19 @@ pub fn open_external(path: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn clipboard_copy(text: String) -> Result<(), String> {
-    let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-    cb.set_text(text).map_err(|e| e.to_string())
+    with_clipboard(|cb| cb.set_text(text).map_err(|e| e.to_string()))
+}
+
+/// One clipboard handle for the app's whole life. On Linux (X11) copied text only stays on the clipboard
+/// while the handle that set it is alive: a new handle per copy, dropped right after, lost the text most of
+/// the time.
+pub(crate) fn with_clipboard<T>(f: impl FnOnce(&mut arboard::Clipboard) -> Result<T, String>) -> Result<T, String> {
+    static CB: std::sync::Mutex<Option<arboard::Clipboard>> = std::sync::Mutex::new(None);
+    let mut g = CB.lock().unwrap_or_else(|e| e.into_inner());
+    if g.is_none() {
+        *g = Some(arboard::Clipboard::new().map_err(|e| e.to_string())?);
+    }
+    f(g.as_mut().expect("clipboard set above"))
 }
 
 const SKIP_DIRS: [&str; 12] = [".git", "node_modules", "target", "dist", "build", ".gradle", ".idea", ".venv", "venv", "__pycache__", ".svelte-kit", ".next"];

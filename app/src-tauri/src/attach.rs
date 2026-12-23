@@ -85,12 +85,12 @@ pub(crate) fn encode_png(width: usize, height: usize, rgba: &[u8]) -> Result<Vec
 /// The image on the clipboard saved as a PNG (None when the clipboard holds no image).
 #[tauri::command]
 pub async fn clipboard_image() -> Result<Option<String>, String> {
-    let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-    let img = match cb.get_image() {
-        Ok(i) => i,
-        Err(arboard::Error::ContentNotAvailable) => return Ok(None),
-        Err(e) => return Err(e.to_string()),
-    };
+    let img = crate::files::with_clipboard(|cb| match cb.get_image() {
+        Ok(i) => Ok(Some(i)),
+        Err(arboard::Error::ContentNotAvailable) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    })?;
+    let Some(img) = img else { return Ok(None) };
     let png = encode_png(img.width, img.height, &img.bytes)?;
     store("pasted-image.png", &png).map(Some)
 }
@@ -106,13 +106,13 @@ pub enum Paste {
 
 #[tauri::command]
 pub async fn clipboard_paste() -> Result<Paste, String> {
-    let mut cb = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-    if let Ok(t) = cb.get_text() {
+    let (text, image) = crate::files::with_clipboard(|cb| Ok((cb.get_text(), cb.get_image())))?;
+    if let Ok(t) = text {
         if !t.is_empty() {
             return Ok(Paste::Text { text: t });
         }
     }
-    match cb.get_image() {
+    match image {
         Ok(img) => {
             let png = encode_png(img.width, img.height, &img.bytes)?;
             Ok(Paste::Image { path: store("pasted-image.png", &png)? })

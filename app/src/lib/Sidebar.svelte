@@ -3,9 +3,9 @@
   import {
     app, goLibrary, goProjects, openProject, selectRole, addProject, addNode, roleStatus, unreadFor, unreadTotal,
     visibleSessions, linkOf, linkSession, chooseLink, nodeBudget, pref, setPref, openSettings, openNewChat, historyOf,
-    openChat, splitChat, chatDot, archiveChat, dropDragged, currentTab, ago, claudeUpdateAvailable,
+    openChat, splitChat, chatDot, archiveChat, dropDragged, currentTab, ago, claudeUpdateAvailable, projectLook, sessionLook, roleLook,
   } from './state.svelte.js';
-  import { accentOf, STATUS_LABEL, groupChats, shownChats, tildePath, backgroundAgents } from './logic.js';
+  import { STATUS_LABEL, groupChats, shownChats, tildePath, backgroundAgents } from './logic.js';
   import Icon from './Icon.svelte';
 
   let folded = $state(pref('foldedProjects', {}));
@@ -72,6 +72,9 @@
   }
   const chatClick = (h) => (moved ? (moved = false) : openChat(h.id, h.cwd));
 
+  // a chat / role with its own colour or theme shows it as a stripe on its row
+  const mark = (k, id, look) => (app.looks[`${k}:${id}`] ? `--accent: ${look().colour}; box-shadow: inset 3px 0 0 var(--accent)` : null);
+
   const counts = $derived.by(() => {
     let all = 0, unlinked = 0, archived = 0;
     for (const h of app.history) {
@@ -114,7 +117,7 @@
 </script>
 
 {#snippet chatRow(h, depth)}
-  <div class="row chat d{depth}" class:sel={shown(h.id)} role="presentation" onpointerdown={(e) => chatDown(e, h)}>
+  <div class="row chat d{depth}" data-ctx="chat:{h.id}" style={mark('s', h.id, () => sessionLook(h.id))} class:sel={shown(h.id)} role="presentation" onpointerdown={(e) => chatDown(e, h)}>
     <span class="cdot {chatDot(h.id)}" aria-hidden="true"></span>
     <button class="grow name ellipsis" class:fresh={chatDot(h.id) === 'replied'} title="{h.title}\n{tildePath(h.cwd ?? '', app.home)}" onclick={() => chatClick(h)}>{h.title}</button>
     <span class="ago">{ago(h.mtime).replace(' ago', '')}</span>
@@ -138,8 +141,9 @@
       {@const working = project.nodes.some((n) => roleStatus(n) === 'working')}
       <button
         class="ri proj-i"
+        data-ctx="project:{project.id}"
         class:sel={app.page === 'project' && app.selectedProject === project.id}
-        style="--accent: {accentOf(project)}"
+        style="--accent: {projectLook(project).colour}"
         title="{project.name} — {project.nodes.length} roles"
         aria-label={project.name}
         onclick={() => openProject(project.id)}
@@ -170,7 +174,7 @@
         <div class="head"><span class="cap">Open now</span><span class="count">{openTabs.length}</span></div>
         {#each openTabs as t (t.termId)}
           {@const h = historyOf(t.sessionId)}
-          <div class="row chat" class:sel={shown(t.sessionId)} role="presentation" onpointerdown={(e) => chatDown(e, { id: t.sessionId, title: t.title })}>
+          <div class="row chat" class:sel={shown(t.sessionId)} data-ctx="tab:{t.termId}" style={mark('s', t.sessionId, () => sessionLook(t.sessionId))} role="presentation" onpointerdown={(e) => chatDown(e, { id: t.sessionId, title: t.title })}>
             <span class="cdot {chatDot(t.sessionId)}" aria-hidden="true"></span>
             <button class="grow name ellipsis" class:fresh={chatDot(t.sessionId) === 'replied'} title={t.title} onclick={() => chatClick({ id: t.sessionId, cwd: t.cwd })}>{t.title}</button>
             <span class="acts">
@@ -185,7 +189,7 @@
       <div class="group">
         <div class="head"><span class="cap">Background agents</span><span class="count">{bg.length}</span></div>
         {#each bg as l (l.pid)}
-          <div class="row chat" role="presentation">
+          <div class="row chat" data-ctx={l.sessionId ? `chat:${l.sessionId}` : null} role="presentation">
             <span class="cdot {l.status === 'busy' ? 'working' : 'idle'}" aria-hidden="true"></span>
             <button class="grow name ellipsis" title="{l.cwd ?? ''} — Claude Code is running this in the background. Click to open it here." onclick={() => l.sessionId && chatClick({ id: l.sessionId, cwd: l.cwd })}>{l.name || (l.cwd ?? '').split('/').filter(Boolean).pop() || 'Background agent'}</button>
             <span class="small muted">{l.status === 'busy' ? 'working' : 'waiting'}</span>
@@ -204,7 +208,8 @@
         <div
           class="proj"
           class:drop={dropTarget === project.id || app.dropTarget === `proj:${project.id}`}
-          style="--accent: {accentOf(project)}"
+          style="--accent: {projectLook(project).colour}"
+          data-ctx="project:{project.id}"
           role="group"
           aria-label={project.name}
           data-drop="proj:{project.id}"
@@ -235,6 +240,8 @@
                 class:sel={app.page === 'project' && app.selectedProject === project.id && app.selectedRole === node.id}
                 class:drop={dropTarget === `${project.id}/${node.id}` || app.dropTarget === `role:${project.id}/${node.id}`}
                 data-drop="role:{project.id}/{node.id}"
+                data-ctx="role:{project.id}/{node.id}"
+                style={mark('r', node.id, () => roleLook(project, node))}
                 role="presentation"
                 ondragover={(e) => { e.stopPropagation(); over(e, `${project.id}/${node.id}`); }}
                 ondrop={(e) => dropOnRole(e, project, node)}

@@ -360,6 +360,42 @@ pub fn delete_chat(session_id: String) -> Result<usize, String> {
     delete_chat_in(&home.join(".claude"), &trash, &session_id, running)
 }
 
+/// Rename a chat the way Claude Code does: its title file beside the transcript (that one wins and is safe while
+/// the session runs). A session that isn't running also gets the "custom-title" line, so `claude --resume` agrees.
+pub(crate) fn rename_chat_in(root: &Path, id: &str, title: &str, running: bool) -> Result<(), String> {
+    let title: String = title.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect();
+    if title.is_empty() {
+        return Err("a chat needs a name".into());
+    }
+    let path = find_transcript(root, id).ok_or("this chat has no messages yet — send one first")?;
+    let dir = path.with_extension("");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let side = dir.join("custom-title.json");
+    // keep any other fields Claude Code stores there
+    let mut v = std::fs::read_to_string(&side)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .filter(|v| v.is_object())
+        .unwrap_or_else(|| serde_json::json!({}));
+    v["customTitle"] = title.clone().into();
+    let tmp = dir.join("custom-title.json.tmp");
+    std::fs::write(&tmp, v.to_string()).and_then(|_| std::fs::rename(&tmp, &side)).map_err(|e| e.to_string())?;
+    if !running && std::fs::read(&path).is_ok_and(|b| b.last() == Some(&b'\n')) {
+        use std::io::Write;
+        let line = serde_json::json!({ "type": "custom-title", "customTitle": title, "sessionId": id });
+        let mut f = std::fs::OpenOptions::new().append(true).open(&path).map_err(|e| e.to_string())?;
+        f.write_all(format!("{line}\n").as_bytes()).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn rename_chat(session_id: String, title: String) -> Result<(), String> {
+    let root = projects_root().ok_or("no home folder")?;
+    let running = crate::live::list_live().iter().any(|l| l.session_id.as_deref() == Some(session_id.as_str()));
+    rename_chat_in(&root, &session_id, &title, running)
+}
+
 #[cfg(test)]
 #[path = "tests/chats_tests.rs"]
 mod tests;

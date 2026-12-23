@@ -666,6 +666,33 @@ export const THEMES = [
   { id: 'daylight', name: 'Daylight', note: 'light, for bright rooms', dark: false, swatch: ['#eef0f4', '#f7f7f9', '#7c5cf0'] },
 ];
 
+/**
+ * How something looks, from its own setting outwards: chat → role → project → (app). levels = [{ accent, theme }],
+ * most specific first. The nearest theme wins and the nearest colour wins — but a theme brings its own colour, so a
+ * colour set further out than the theme is not used. → { theme: id | null, accent: '#rrggbb' | null }
+ */
+export function resolveLook(levels) {
+  let theme = null;
+  let accent = null;
+  for (const l of levels) {
+    if (!l) continue;
+    accent ??= l.accent || null;
+    if (l.theme && THEMES.some((t) => t.id === l.theme)) {
+      theme = l.theme;
+      break;
+    }
+  }
+  return { theme, accent };
+}
+/** The colour of a look outside its own themed area (tab, sidebar): its colour, else its theme's, else the app's. */
+export const lookColour = (look) => look.accent || THEMES.find((t) => t.id === look.theme)?.swatch[2] || THEME_ACCENT;
+/** looks with one entry changed; settings that are empty again are dropped. */
+export function patchLook(looks, key, patch) {
+  const next = Object.fromEntries(Object.entries({ ...(looks[key] ?? {}), ...patch }).filter(([, v]) => v));
+  const { [key]: _, ...rest } = looks;
+  return Object.keys(next).length ? { ...rest, [key]: next } : rest;
+}
+
 /** Saved theme → a known theme id or 'system' (older versions saved 'dark' / 'light'). */
 export function migrateTheme(t) {
   if (t === 'dark') return 'midnight';

@@ -1,12 +1,12 @@
 <script>
   // ORCA — ORChestrated Agents. Shell: toolbar · sidebar · centre view · inspector, plus overlays.
   import { onMount } from 'svelte';
-  import {
+  import { projectLook,
     app, refreshProjects, refreshHistory, loadArchived, loadPrefs, refreshProviders, refreshClaudeInfo, loadHome, restorePlace, restoreTabs, persistTabs,
     openSwitcher, pref, setPref, currentProject, roleStatus, setMode, setTiles, toggleInspector, goProjects,
     focusedTab, sessionTitle, toggleSidebar, openNewChat,
   } from './lib/state.svelte.js';
-  import { shortcutFor, accentOf, plural } from './lib/logic.js';
+  import { shortcutFor, plural } from './lib/logic.js';
   import Sidebar from './lib/Sidebar.svelte';
   import ProjectsHome from './lib/ProjectsHome.svelte';
   import LibraryView from './lib/LibraryView.svelte';
@@ -25,6 +25,7 @@
   import NewChatSheet from './lib/NewChatSheet.svelte';
   import Icon from './lib/Icon.svelte';
   import TabStrip from './lib/TabStrip.svelte';
+  import ContextMenu from './lib/ContextMenu.svelte';
   import SplitView from './lib/SplitView.svelte';
   import UsageBars from './lib/UsageBars.svelte';
   import FileViewer from './lib/FileViewer.svelte';
@@ -116,7 +117,7 @@
   ];
 </script>
 
-<div class="app" style="--accent: {accentOf(project)}; grid-template-columns: {rail ? 56 : sidebarW}px {rail ? 0 : 1}px minmax(0, 1fr) {showInspector ? '320px' : '0px'}">
+<div class="app" style="--accent: {projectLook(project).colour}; grid-template-columns: {rail ? 56 : sidebarW}px {rail ? 0 : 1}px minmax(0, 1fr) {showInspector ? '320px' : '0px'}">
   <header class="toolbar">
     <button class="icon" class:on={!rail} title={rail ? 'Show the sidebar' : 'Collapse the sidebar'} aria-label="Toggle sidebar" onclick={toggleSidebar}><Icon name="sidebar" size={17} /></button>
     <button class="brand" onclick={goProjects} title="All projects">
@@ -220,6 +221,7 @@
 <TemplatePicker />
 <AgentsEditor />
 <NewChatSheet />
+<ContextMenu />
 
 {#if app.toast}
   <div class="toast" class:error={app.toast.isError} role="status">{app.toast.msg}</div>

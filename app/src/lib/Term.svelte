@@ -20,7 +20,7 @@
   import '@xterm/xterm/css/xterm.css';
   import { onMount } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import { app, attach, markExited, onTrustPrompt, toast, setAsking, markSeen } from './state.svelte.js';
+  import { app, attach, markExited, onTrustPrompt, toast, setAsking, markSeen, copyText, sessionLook } from './state.svelte.js';
   import { trustPromptKind, yesSelected, looksLikeQuestion, TRUST_DOWN, TRUST_ENTER, uriListToPaths, attachText } from './logic.js';
 
   let { tab, blocked = false } = $props();
@@ -46,6 +46,10 @@
       app.focusTerm = id;
       markSeen(tab.sessionId);
     });
+    // Right-click belongs to ORCA's menu: Claude Code would otherwise see it too and paste straight away.
+    for (const n of ['mousedown', 'mouseup']) el.addEventListener(n, (e) => e.button === 2 && e.stopPropagation(), true);
+    // the right-click menu reads the selection and pastes through this
+    el.orca = { termId: () => tab.termId, selection: () => term.getSelection(), paste: () => (pasteSmart(''), term.focus()) };
     parking().appendChild(el);
 
     term = new Terminal({
@@ -62,6 +66,11 @@
         cursorAccent: '#080b10',
         selectionBackground: '#2e3a5299',
       },
+    });
+    // the cursor takes the chat's own colour
+    $effect(() => {
+      const c = sessionLook(tab.sessionId).colour;
+      term.options.theme = { ...term.options.theme, cursor: c.startsWith('#') ? c : '#a78bfa' };
     });
     fit = new FitAddon();
     term.loadAddon(fit);
@@ -150,7 +159,7 @@
       }
       if (e.type !== 'keydown' || !e.ctrlKey || !e.shiftKey) return true;
       if (e.code === 'KeyC') {
-        if (term.hasSelection()) navigator.clipboard.writeText(term.getSelection()).catch(() => {});
+        if (term.hasSelection()) copyText(term.getSelection(), false);
         return false;
       }
       if (e.code === 'KeyV') {

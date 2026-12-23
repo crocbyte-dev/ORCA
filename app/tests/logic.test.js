@@ -1341,3 +1341,23 @@ test('claude version compare: numeric per part, unknown is never "newer"', () =>
   assert.ok(!isNewer('2.1.3', '2.1.355'));
   assert.ok(!isNewer('', '2.1.3') && !isNewer('2.1.3', ''));
 });
+
+// ---------- 1.9 ----------
+import { resolveLook, lookColour, patchLook } from '../src/lib/logic.js';
+test('resolveLook: nearest theme and colour win; a theme hides colours set further out', () => {
+  const chat = { accent: null, theme: 'abyss' };
+  const project = { accent: '#ff0000', theme: 'nebula' };
+  assert.deepEqual(resolveLook([null, project]), { theme: 'nebula', accent: '#ff0000' });
+  assert.deepEqual(resolveLook([chat, project]), { theme: 'abyss', accent: null }, 'the theme brings its own colour');
+  assert.deepEqual(resolveLook([{ accent: '#00ff00' }, project]), { theme: 'nebula', accent: '#00ff00' }, 'only a colour: the project theme stays');
+  assert.deepEqual(resolveLook([{ theme: 'gone' }, null]), { theme: null, accent: null }, 'unknown theme ignored');
+});
+test('lookColour and patchLook', () => {
+  assert.equal(lookColour({ theme: 'abyss', accent: null }), '#2dd4bf');
+  assert.equal(lookColour({ theme: 'abyss', accent: '#123456' }), '#123456');
+  assert.match(lookColour({ theme: null, accent: null }), /^var\(/);
+  let l = patchLook({}, 's:1', { theme: 'abyss' });
+  l = patchLook(l, 's:1', { accent: '#111111' });
+  assert.deepEqual(l, { 's:1': { theme: 'abyss', accent: '#111111' } });
+  assert.deepEqual(patchLook(l, 's:1', { theme: null, accent: null }), {}, 'empty entries are dropped');
+});

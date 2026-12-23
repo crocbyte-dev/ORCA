@@ -260,3 +260,26 @@ fn preview_every_real_chat() {
     }
     println!("problems: {bad}");
 }
+
+#[test]
+fn rename_writes_the_title_file_and_only_touches_a_stopped_transcript() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let id = "aaaaaaaa-1111-2222-3333-444444444444";
+    let dir = tmp.path().join("-home-u");
+    std::fs::create_dir_all(dir.join(id)).unwrap();
+    let file = dir.join(format!("{id}.jsonl"));
+    std::fs::write(&file, "{\"type\":\"user\"}\n").unwrap();
+    std::fs::write(dir.join(id).join("custom-title.json"), r#"{"customTitle":"old","keep":1}"#).unwrap();
+
+    rename_chat_in(tmp.path(), id, "  New \n name ", true).unwrap();
+    let side = std::fs::read_to_string(dir.join(id).join("custom-title.json")).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&side).unwrap();
+    assert_eq!((v["customTitle"].as_str(), v["keep"].as_i64()), (Some("New name"), Some(1)));
+    assert_eq!(std::fs::read_to_string(&file).unwrap().lines().count(), 1, "a running transcript is left alone");
+
+    rename_chat_in(tmp.path(), id, "Again", false).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.ends_with('\n') && text.lines().last().unwrap().contains(r#""customTitle":"Again""#));
+    assert!(rename_chat_in(tmp.path(), id, "   ", false).is_err());
+    assert!(rename_chat_in(tmp.path(), "bbbbbbbb-0000", "x", false).is_err());
+}

@@ -5,8 +5,9 @@
     app, openProject, addProject, unreadTotal, unreadFor, projectToday, roleStatus, autoTalkOf, loadHomeGraphs, pref,
     setPref, selectRole, teamMemberIds, sessionStatus, activeSession, openSession, markSeen, isAsking,
     openNewChat, linkOf, isArchived, liveOf, ago,
+    projectLook, sessionLook,
   } from './state.svelte.js';
-  import { accentOf, tildePath, fmtTokens, boardPos, BAR, WIN, isTeam, teamSize, memberName, STATUS_COLOR, plural } from './logic.js';
+  import { tildePath, fmtTokens, boardPos, BAR, WIN, isTeam, teamSize, memberName, STATUS_COLOR, plural } from './logic.js';
   import Icon from './Icon.svelte';
   import HomeStart from './HomeStart.svelte';
 
@@ -148,7 +149,7 @@
     <span class="cap">Needs you</span>
     <div class="chips">
       {#each needs as x (x.p.id + x.who + x.st)}
-        <button class="need {x.st}" style="--accent: {accentOf(x.p)}" onclick={() => openNeed(x)} title="{x.p.name} › {x.who}">
+        <button class="need {x.st}" style="--accent: {projectLook(x.p).colour}" onclick={() => openNeed(x)} title="{x.p.name} › {x.who}">
           {#if x.st === 'mail'}<Icon name="mail" size={13} />{:else}<span class="dot {x.st === 'asking' ? 'attention' : x.st}"></span>{/if}
           <span class="pn">{x.p.name}</span><span class="sep">›</span>{x.who}
           <span class="what">{x.st === 'attention' ? 'needs attention' : x.st === 'asking' ? 'asks you something' : x.st === 'mail' ? `${x.mail} handoff${x.mail === 1 ? '' : 's'}` : 'replied'}</span>
@@ -168,7 +169,7 @@
       <span class="cap">Recent</span>
       <div class="chips">
         {#each recentChats as r (r.h.id)}
-          <button class="rc" style="--accent: {accentOf(r.link?.project)}" title={`${r.h.title}\n${r.h.cwd}`} onclick={() => openSession(r.h.id, r.h.cwd)}>
+          <button class="rc" data-ctx="chat:{r.h.id}" style="--accent: {sessionLook(r.h.id).colour}" title={`${r.h.title}\n${r.h.cwd}`} onclick={() => openSession(r.h.id, r.h.cwd)}>
             <span class="dot {r.live ? (r.live.status === 'busy' ? 'working' : 'idle') : ''}"></span>
             <span class="rt ellipsis">{r.h.title}</span>
             <span class="rw ellipsis">{r.link ? `${r.link.project.name} › ${r.link.node.label}` : tildePath(r.h.cwd, app.home)} · {ago(r.h.mtime)}</span>
@@ -189,11 +190,14 @@
         {@const mail = unreadTotal(p.id)}
         {@const tok = projectToday(p)}
         {@const at2 = autoTalkOf(p.id)}
+        {@const look = projectLook(p)}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <article
           class="card"
           class:busy={w > 0}
-          style="--accent: {accentOf(p)}; left: {at.x}px; top: {at.y}px; width: {CARD.w}px; height: {CARD.h}px; z-index: {z[p.id] ?? 1}"
+          data-ctx="project:{p.id}"
+          data-theme={look.theme}
+          style="--accent: {look.accent}; left: {at.x}px; top: {at.y}px; width: {CARD.w}px; height: {CARD.h}px; z-index: {z[p.id] ?? 1}"
           onpointerdown={(e) => startCard(p, i, e)}
           aria-label="{p.name} — open"
         >

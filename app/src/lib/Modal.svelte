@@ -8,6 +8,7 @@
   let nodeChoice = $state('__new'); // node id or "__new"
   let newLabel = $state('');
   let inputEl = $state();
+  let dialogEl = $state();
 
   $effect(() => {
     if (!m) return;
@@ -17,7 +18,8 @@
       nodeChoice = '__new';
       newLabel = (m.item.title || 'Role').slice(0, 40);
     }
-    queueMicrotask(() => inputEl?.focus());
+    // a question without a text box takes the focus itself, so Enter / Escape never reach what is behind it
+    queueMicrotask(() => (inputEl ?? dialogEl)?.focus());
   });
 
   const project = $derived(app.projects.find((p) => p.id === projectId));
@@ -30,6 +32,7 @@
   function ok() {
     if (m.kind === 'confirm') return m.resolve(true);
     if (m.kind === 'input') return m.resolve(value.trim() || null);
+    if (m.kind === 'colour') return /^#[0-9a-f]{6}$/i.test(value.trim()) && m.resolve(value.trim().toLowerCase());
     if (m.kind === 'link') {
       if (nodeChoice === '__new') {
         if (!newLabel.trim()) return;
@@ -41,20 +44,25 @@
 
   function key(e) {
     if (e.key === 'Escape') m.resolve(null);
-    if (e.key === 'Enter' && e.target.tagName !== 'SELECT') ok();
+    if (e.key === 'Enter' && !['SELECT', 'BUTTON'].includes(e.target.tagName)) ok();
   }
 </script>
 
 {#if m}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div class="backdrop" onclick={() => m.resolve(null)}>
-    <div class="dialog" onclick={(e) => e.stopPropagation()} onkeydown={key} role="dialog" tabindex="-1">
+    <div class="dialog" bind:this={dialogEl} onclick={(e) => e.stopPropagation()} onkeydown={key} role="dialog" tabindex="-1">
       <h3>{m.kind === 'link' ? 'Link session to a role' : m.title}</h3>
 
       {#if m.kind === 'confirm'}
         <p>{m.message}</p>
       {:else if m.kind === 'input'}
         <input bind:this={inputEl} bind:value placeholder={m.placeholder ?? ''} />
+      {:else if m.kind === 'colour'}
+        <div class="colour">
+          <input type="color" bind:value aria-label="Pick a colour" />
+          <input bind:this={inputEl} bind:value placeholder="#a78bfa" spellcheck="false" aria-label="Colour code" />
+        </div>
       {:else if m.kind === 'link'}
         <p class="chat">“{m.item.title}”</p>
         <label>Project
@@ -92,11 +100,12 @@
     z-index: 50;
   }
   .dialog {
+    outline: none;
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: 10px;
     padding: 16px 18px;
-    width: min(420px, calc(100vw - 32px));
+    width: min(460px, calc(100vw - 32px));
     box-shadow: 0 12px 40px rgb(0 0 0 / 0.4);
   }
   h3 {
@@ -125,6 +134,16 @@
     flex: 1;
     width: 100%;
   }
+  .colour {
+    display: flex;
+    gap: 8px;
+  }
+  .colour input[type='color'] {
+    width: 46px;
+    height: 32px;
+    padding: 2px;
+    flex: none;
+  }
   .choices {
     max-height: 220px;
     overflow-y: auto;
@@ -138,8 +157,13 @@
   }
   .buttons {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 8px;
     margin-top: 14px;
+  }
+  .buttons .btn {
+    flex: none;
+    overflow: visible;
   }
 </style>

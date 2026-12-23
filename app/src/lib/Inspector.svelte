@@ -3,14 +3,14 @@
   // handoffs, budget), its tokens, the project's notes, and project settings. Replaces the old popups.
   import { untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
-  import {
+  import { projectLook,
     app, currentProject, currentRole, roleStatus, saveAgents, saveBudget, overrideToday, reapplyLimit, setLinkAuto,
     deliverToNode, askForHandoff, renameNode, deleteNode, nodeBudget, nodeAgentUsage, cacheWeight, setPref,
     sendRoleToChat, refreshProjects, setBudgetAware, removeProject, toast, linksOf, setTeamSize, teamMemberIds,
     sessionStatus, sessionBudget, showMember, openNode, openSession, setLeadModel,
   } from './state.svelte.js';
   import {
-    modelChoices, ACCENTS, accentOf, fmtTokens, parseTokens, effective, shortModel, STATUS_LABEL, isTeam, teamSize,
+    modelChoices, ACCENTS, fmtTokens, parseTokens, effective, shortModel, STATUS_LABEL, isTeam, teamSize,
     memberName, MAX_TEAM,
   } from './logic.js';
   import TokenChart from './TokenChart.svelte';
@@ -114,7 +114,7 @@
 </script>
 
 {#if project}
-  <aside class="insp" style="--accent: {accentOf(project)}" aria-label="Inspector">
+  <aside class="insp" style="--accent: {projectLook(project).colour}" aria-label="Inspector">
     <div class="seg tabs" role="tablist">
       {#each tabs as [id, name] (id)}
         <button role="tab" aria-selected={app.inspectorTab === id} class:on={app.inspectorTab === id} onclick={() => (app.inspectorTab = id)}>{name}</button>

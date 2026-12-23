@@ -84,6 +84,7 @@ pub fn run() {
             chats::chat_preview,
             chats::search_chats,
             chats::delete_chat,
+            chats::rename_chat,
             store::get_notes,
             store::set_notes,
             store::get_archived,

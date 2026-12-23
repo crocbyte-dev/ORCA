@@ -1,10 +1,10 @@
 <script>
   // One link's handoffs: read them, write one, deliver, ask the sender for one, make it auto, or delete the link.
   import { invoke } from '@tauri-apps/api/core';
-  import {
+  import { projectLook,
     app, linksOf, addNote, markRead, deliverToNode, askForHandoff, toast, setLinkAuto, saveGraph, refreshHistory, ask,
   } from './state.svelte.js';
-  import { accentOf } from './logic.js';
+  import { } from './logic.js';
   import Icon from './Icon.svelte';
 
   const v = $derived(app.linkView);
@@ -56,7 +56,7 @@
 </script>
 
 {#if v && project}
-  <aside class="panel" style="--accent: {accentOf(project)}" aria-label="Handoffs {from?.label} to {to?.label}">
+  <aside class="panel" style="--accent: {projectLook(project).colour}" aria-label="Handoffs {from?.label} to {to?.label}">
     <header>
       <span class="cap">Handoffs</span>
       <div class="title">{from?.label ?? link?.from} <span class="arrow">›››</span> {to?.label ?? link?.to}</div>

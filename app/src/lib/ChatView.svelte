@@ -52,7 +52,7 @@
     return (app.drafts[tab.termId] ??= { text: '', files: [] });
   }
 
-  const md = renderMarkdown;
+  const md = (t) => renderMarkdown(t, { copyButtons: true });
 
   onMount(() => {
     const id = tab.termId;
@@ -119,6 +119,13 @@
     chat?.busy;
     if (stick) scrollDown();
   });
+  // a permission prompt needs you: bring it into view even if you had scrolled up
+  let lastPerm = null;
+  $effect(() => {
+    const p = chat?.perms[0] ?? null;
+    if (p && p !== lastPerm) scrollDown(true);
+    lastPerm = p;
+  });
   function pin() {
     if (!scroller) return;
     stick = true;
@@ -151,13 +158,29 @@
     const movedUp = top < lastTop - 2;
     lastTop = top;
     if (performance.now() < forceUntil) return pin();
-    if (movedUp && !programmatic) stick = false; // even one small wheel step up counts
+    // only a move up that YOU made stops following. Content that shrinks for a moment (a streamed reply
+    // being swapped for the finished one, a code block re-rendering) also lowers scrollTop; that's not you.
+    if (movedUp && !programmatic && performance.now() < userUntil) stick = false;
     else if (gap < 80) stick = true; // back at (or near) the bottom: follow again
     if (stick && gap > 0) pin();
     away = !stick && gap > 200;
   }
-  // wheel / keys up = you want to read back: stop following right away (even mid-stream)
-  const onWheel = (e) => e.deltaY < 0 && (stick = false);
+  // wheel / keys up = you want to read back: stop following right away (even mid-stream). Scrolling inside a
+  // code block or tool output that can still scroll itself doesn't count: that's reading the block.
+  let userUntil = 0;
+  const markUser = () => (userUntil = performance.now() + 600);
+  function innerCanScrollUp(el) {
+    for (let n = el; n && n !== scroller; n = n.parentElement) {
+      if (n.scrollHeight > n.clientHeight + 1 && n.scrollTop > 0 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return true;
+    }
+    return false;
+  }
+  function onWheel(e) {
+    if (e.deltaY >= 0 || innerCanScrollUp(e.target)) return;
+    markUser();
+    stick = false;
+  }
+  const onFeedKey = (e) => ['ArrowUp', 'PageUp', 'Home'].includes(e.key) && markUser();
 
   // ---- composer
   let input = $state(null);
@@ -381,6 +404,16 @@
 
   // ---- files: paths in messages open in the viewer
   function onFeedClick(e) {
+    const cb = e.target.closest?.('.code-copy');
+    if (cb) {
+      const pre = cb.closest('.codeblk')?.querySelector('pre');
+      if (pre) {
+        copy(pre.textContent.replace(/\n$/, ''));
+        cb.textContent = 'Copied';
+        setTimeout(() => (cb.textContent = 'Copy'), 1200);
+      }
+      return;
+    }
     const a = e.target.closest?.('a');
     if (a) {
       const p = filePathOf(a.getAttribute('href'));
@@ -501,6 +534,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="orca-chat"
+  data-term={tab.termId}
   class:dropping
   bind:this={el}
   ondragover={onDragOver}
@@ -523,7 +557,7 @@
     </div>
   {/if}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="feed" bind:this={scroller} onscroll={onScroll} onwheel={onWheel} onclick={onFeedClick}>
+  <div class="feed" bind:this={scroller} onscroll={onScroll} onwheel={onWheel} onclick={onFeedClick} onkeydown={onFeedKey} onpointerdown={markUser} ontouchmove={markUser}>
     <div class="col" bind:this={col}>
       {#if !ready}
         <p class="muted center">Loading the conversation…</p>
@@ -570,7 +604,6 @@
         {:else if it.kind === 'assistant'}
           <div class="ai" class:hit data-key={it.key}>
             <span class="av" class:ghost={chat.items[n - 1]?.kind === 'assistant'} aria-hidden="true">{initials}</span>
-            {#if it.blocks.some((b) => b.type === 'text')}<button class="act copy-ai" title="Copy" aria-label="Copy reply" onclick={() => copy(it.blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n\n'))}>⧉</button>{/if}
             <div class="ai-body">
               {#each it.blocks as b, k (b.id ?? `${it.key}-${k}`)}
                 {#if b.type === 'text'}
@@ -597,7 +630,7 @@
                         </div>
                       {/if}
                       {#if b.result != null && (!diff || b.isError)}
-                        <pre class="out">{b.result || '(no output)'}</pre>
+                        <div class="codeblk out-blk">{#if b.result}<div class="code-bar"><button type="button" class="code-copy" title="Copy the output" aria-label="Copy output">Copy</button></div>{/if}<pre class="out">{b.result || '(no output)'}</pre></div>
                       {:else if !b.done && !diff}
                         <pre class="out muted">running…</pre>
                       {/if}
@@ -605,6 +638,9 @@
                   </div>
                 {/if}
               {/each}
+              {#if it.blocks.some((b) => b.type === 'text')}
+                <div class="ai-acts"><button class="act copy-ai" title="Copy the whole reply" aria-label="Copy reply" onclick={() => copy(it.blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n\n'))}>⧉ Copy</button></div>
+              {/if}
             </div>
           </div>
         {:else if it.kind === 'note'}
@@ -733,6 +769,7 @@
     <label class="sr" for="msg-{tab.termId}">Message {who}</label>
     <textarea
       id="msg-{tab.termId}"
+      class="composer-input"
       bind:this={input}
       value={draft.text}
       oninput={onInput}
@@ -791,7 +828,8 @@
     inset: 0;
     display: flex;
     flex-direction: column;
-    background: var(--term-bg);
+    --term-bg: var(--chat-bg); /* chats follow a light theme; terminals stay dark */
+    background: var(--chat-bg);
     container-type: inline-size;
     color: var(--fg);
   }
@@ -847,16 +885,74 @@
   .ai {
     position: relative;
   }
-  .copy-ai {
-    position: absolute;
-    right: -4px;
-    top: -2px;
+  .ai-acts {
+    display: flex;
+    gap: 2px;
+    margin-top: -3px;
     opacity: 0;
-    z-index: 1;
+    transition: opacity 0.12s;
   }
-  .ai:hover .copy-ai,
-  .copy-ai:focus-visible {
+  .ai:hover .ai-acts,
+  .ai-acts:focus-within {
     opacity: 1;
+  }
+  .copy-ai {
+    width: auto;
+    padding: 0 7px;
+    gap: 4px;
+    font-size: 11.5px;
+  }
+  /* Code blocks and tool output: a Copy button inside the block's top right corner. Bar and block share one
+     grid cell, so the button can ride down a long block while you scroll but never leaves it. */
+  .ai :global(.codeblk) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin: 8px 0;
+  }
+  .ai :global(.codeblk > *) {
+    grid-area: 1 / 1;
+    min-width: 0;
+  }
+  .ai :global(.codeblk > pre) {
+    margin: 0;
+  }
+  .ai :global(.md .codeblk > pre) {
+    padding-right: 72px; /* a line never runs under the button */
+  }
+  .ai :global(.out-blk) {
+    margin: 0;
+  }
+  .ai :global(.code-bar) {
+    z-index: 1;
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-start;
+    padding: 9px 8px;
+    pointer-events: none;
+  }
+  .ai :global(.code-copy) {
+    position: sticky;
+    top: 8px;
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 9px;
+    border-radius: 6px;
+    border: 1px solid var(--line-2);
+    background: var(--surface-3);
+    color: var(--fg-2);
+    font: 500 11px/1 var(--sans);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .ai :global(.code-copy:hover),
+  .ai :global(.code-copy:focus-visible) {
+    color: var(--fg);
+    border-color: color-mix(in srgb, var(--accent) 60%, var(--line-2));
+  }
+  .ai :global(.out-blk .code-bar) {
+    padding-right: 14px; /* clear of the output's own scrollbar */
   }
   .edit-box {
     width: min(560px, 70cqw);
@@ -1229,7 +1325,7 @@
     border: 1px solid var(--line-2);
     border-radius: 8px;
     padding: 9px 11px;
-    overflow-x: auto;
+    overflow: auto hidden;
   }
   .md :global(pre code) {
     background: none;
@@ -1298,25 +1394,16 @@
     flex: none;
   }
   .read .tn {
-    color: #93c5fd;
+    color: var(--t-read);
   }
   .edit .tn {
     color: var(--accent-fg);
   }
   .bash .tn {
-    color: #86efac;
+    color: var(--t-bash);
   }
   .other .tn {
-    color: #d8b4fe;
-  }
-  :global([data-theme='daylight']) .read .tn {
-    color: #1d4ed8;
-  }
-  :global([data-theme='daylight']) .bash .tn {
-    color: #15803d;
-  }
-  :global([data-theme='daylight']) .other .tn {
-    color: #7e22ce;
+    color: var(--t-other);
   }
   .ts {
     flex: 1;
@@ -1365,18 +1452,12 @@
     color: var(--muted);
   }
   .dl.add {
-    color: #86efac;
+    color: var(--t-add);
     background: color-mix(in srgb, var(--ok) 10%, transparent);
   }
   .dl.del {
-    color: #fca5a5;
+    color: var(--t-del);
     background: color-mix(in srgb, var(--err) 10%, transparent);
-  }
-  :global([data-theme='daylight']) .dl.add {
-    color: #166534;
-  }
-  :global([data-theme='daylight']) .dl.del {
-    color: #991b1b;
   }
   .dl.more {
     font-style: italic;

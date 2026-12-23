@@ -10,9 +10,10 @@
 }
 
 /* ---- themes: data-theme is always set by the app (system resolves to midnight / daylight) ---- */
-/* Midnight — deep navy, violet glow (also the look before the app has loaded) */
+/* Midnight — deep navy, violet glow (also the look before the app has loaded, and what the other
+   themes start from). data-theme can sit on any element: a chat pane can have its own theme. */
 :root,
-:root[data-theme='midnight'] {
+[data-theme] {
   --bg: #07090d; /* board / deepest */
   --surface: #0d1117; /* toolbar, sidebar, inspector */
   --surface-2: #111722; /* inputs, cards */
@@ -25,6 +26,16 @@
   --term-bg: #080b10;
   --grid: rgba(140, 180, 255, 0.05);
   --theme-accent: #a78bfa;
+  --accent-share: 62%;
+  --accent-with: #fff;
+  --chat-bg: var(--term-bg);
+  /* tool names, diffs, speakers in chats */
+  --t-read: #93c5fd;
+  --t-bash: #86efac;
+  --t-other: #d8b4fe;
+  --t-add: #86efac;
+  --t-del: #fca5a5;
+  --who-tone: 70% 78%;
   --ok: #32d74b;
   --warn: #ff9f0a;
   --err: #ff453a;
@@ -36,7 +47,7 @@
   color-scheme: dark;
 }
 /* Graphite — neutral grey, cool blue */
-:root[data-theme='graphite'] {
+[data-theme='graphite'] {
   --bg: #0b0b0d;
   --surface: #141417;
   --surface-2: #1a1a1e;
@@ -52,7 +63,7 @@
   --off: #60606c;
 }
 /* Abyss — deep sea teal ("orca underwater") */
-:root[data-theme='abyss'] {
+[data-theme='abyss'] {
   --bg: #02100f;
   --surface: #061b1d;
   --surface-2: #0a2427;
@@ -68,7 +79,7 @@
   --off: #4f6e6a;
 }
 /* Nebula — dark purple, magenta */
-:root[data-theme='nebula'] {
+[data-theme='nebula'] {
   --bg: #0c0714;
   --surface: #150d22;
   --surface-2: #1b122b;
@@ -84,7 +95,7 @@
   --off: #67597d;
 }
 /* Daylight — calm light variant */
-:root[data-theme='daylight'] {
+[data-theme='daylight'] {
   --bg: #eef0f4;
   --surface: #f7f7f9;
   --surface-2: #ffffff;
@@ -97,6 +108,15 @@
   --term-bg: #080b10; /* terminals stay dark: Claude Code's colours are made for it */
   --grid: rgba(40, 60, 110, 0.07);
   --theme-accent: #7c5cf0;
+  --accent-share: 70%;
+  --accent-with: #000;
+  --chat-bg: #fcfcfd;
+  --t-read: #1d4ed8;
+  --t-bash: #15803d;
+  --t-other: #7e22ce;
+  --t-add: #166534;
+  --t-del: #991b1b;
+  --who-tone: 60% 32%;
   --ok: #1f9d3a;
   --warn: #c76a00;
   --err: #d62f24;
@@ -107,27 +127,21 @@
   color-scheme: light;
 }
 
-:root {
-  --accent: var(--theme-accent); /* overridden per project with style="--accent: …" */
-  --accent-fg: color-mix(in srgb, var(--accent) 62%, #fff);
-}
-:root[data-theme='daylight'] {
-  --accent-fg: color-mix(in srgb, var(--accent) 70%, #000);
-}
-
-/* a project's colour also tints its small text (chips, handles): derived wherever --accent is set */
-[style*='--accent:'] {
-  --accent-fg: color-mix(in srgb, var(--accent) 62%, #fff);
-}
-:root[data-theme='daylight'] [style*='--accent:'] {
-  --accent-fg: color-mix(in srgb, var(--accent) 70%, #000);
-}
-
-/* names used by the dialogs that predate ORCA's tokens */
-:root {
+:root,
+[data-theme] {
+  --accent: var(--theme-accent); /* overridden per project / chat with style="--accent: …" */
+  color: var(--fg);
+  /* names used by the dialogs that predate ORCA's tokens */
   --panel: var(--surface);
   --hover: var(--surface-3);
   --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* the accent also tints small text (chips, handles): derived wherever --accent is set */
+:root,
+[data-theme],
+[style*='--accent:'] {
+  --accent-fg: color-mix(in srgb, var(--accent) var(--accent-share), var(--accent-with));
 }
 
 * {

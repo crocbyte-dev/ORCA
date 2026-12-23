@@ -59,6 +59,7 @@ export const app = $state({
   agentTypes: [], // Claude Code's built-in agent types (from its initialize answer)
   claudeInfo: null, // { version, at } of the last live-options refresh
   account: null, // claude auth status (shown in Settings; never stored)
+  looks: {}, // own colour / theme of chats, roles, projects: { 's:<session>' | 'r:<role>' | 'p:<project>': { accent, theme } }
   providers: [], // other AI servers: [{ id, name, kind, baseUrl, hasKey, models, defaultModel }]
   // ---- 1.4
   split: { layout: 'one', panes: [], active: 0 }, // page 'split': up to 4 sessions side by side (panes hold sessionIds)
@@ -917,7 +918,13 @@ export function closeTab(tab) {
   const i = app.tabs.findIndex((t) => t.termId === tab.termId);
   if (i < 0) return;
   app.tabs.splice(i, 1);
-  if (app.activeTab === tab.termId) app.activeTab = null;
+  if (app.activeTab !== tab.termId) return;
+  app.activeTab = null;
+  if (app.page !== 'session') return;
+  // never leave an empty page behind: the nearest tab that is already running, else Home
+  const next = [...app.tabs.slice(i), ...app.tabs.slice(0, i).reverse()].find((t) => t.started && !t.exited);
+  if (next) place(next.termId);
+  else app.page = 'projects';
 }
 
 /** Show a tab; navigate=true also switches the view to that session in Focus. */
@@ -1346,6 +1353,7 @@ export async function deleteChat(sessionId) {
   });
   if (!ok) return;
   await call('delete_chat', { sessionId });
+  saveLooks(L.patchLook(app.looks, `s:${sessionId}`, { accent: null, theme: null }));
   if (tab) closeTab(tab);
   const l = linkOf(sessionId);
   if (l) await call('unlink_session', { projectId: l.project.id, nodeId: l.node.id, sessionId });
@@ -1453,6 +1461,7 @@ export function loadPrefs() {
   app.homeHero = pref('homeHero', true);
   app.homeAnim = pref('homeAnim', true);
   app.theme = L.migrateTheme(pref('theme', 'system'));
+  app.looks = pref('looks', {});
   app.sessionView = pref('sessionView', 'chat');
   app.permMode = pref('permMode', 'default');
   app.models = pref('models', []);
@@ -1805,6 +1814,7 @@ async function adoptFork(tab, newId) {
   const oldId = tab.fork.from;
   tab.fork = null;
   tab.sessionId = newId;
+  if (app.looks[`s:${oldId}`]) saveLooks(L.patchLook(app.looks, `s:${newId}`, app.looks[`s:${oldId}`])); // same look
   app.split = { ...app.split, panes: app.split.panes.map((s) => (s === oldId ? newId : s)) };
   saveSplit();
   persistTabs();
@@ -1883,9 +1893,12 @@ export async function openChat(sessionId, cwd) {
 }
 
 /** "Split" button on a sidebar chat: open it next to what you are looking at. */
-export async function splitChat(sessionId, cwd) {
+export const splitChat = (sessionId, cwd) => openInSplit(sessionId, cwd, 'right');
+
+/** Open a session on one side of what you are looking at: zone = left | right | top | bottom. */
+export async function openInSplit(sessionId, cwd, zone) {
   const t = await tabForSession(sessionId, cwd);
-  if (t) dropTab(t.termId, 'right');
+  if (t) dropTab(t.termId, zone);
 }
 
 /** A chat's dot in the sidebar: working | waiting | replied | idle (open) | '' (not open). */
@@ -1902,8 +1915,8 @@ export function chatDot(sessionId) {
 
 // ---------- 1.5: chats without a project ----------
 /** Open the "New chat" sheet (optionally with a folder filled in). */
-export function openNewChat(cwd = null, { projectId = null, first = '', files = [], opts = null } = {}) {
-  app.newChat = { cwd, projectId, first, files, opts };
+export function openNewChat(cwd = null, { projectId = null, first = '', files = [], opts = null, where = null } = {}) {
+  app.newChat = { cwd, projectId, first, files, opts, where };
 }
 
 /** Show a just-opened tab next to the one you are looking at (a split), or in a free pane when already split. */
@@ -2042,3 +2055,76 @@ export async function refreshProviders() {
 
 /** The provider (other AI server) with this id, if any. */
 export const providerById = (id) => app.providers.find((p) => p.id === id) ?? null;
+
+// ---------- 1.9: right-click menus, own colour / theme per chat, role and project ----------
+const saveLooks = (looks) => {
+  if (looks === app.looks) return;
+  app.looks = looks;
+  setPref('looks', $state.snapshot(app.looks));
+};
+const LOOK_KEY = { chat: 's', role: 'r', project: 'p' };
+// a project's colour lives in its project file (as before 1.9); everything else in the looks pref
+const projectOwn = (p) => (p ? { theme: app.looks[`p:${p.id}`]?.theme ?? null, accent: p.accent ?? null } : null);
+
+/** What is set on this very chat / role / project: { accent, theme } (null = nothing). */
+export function ownLook(kind, id) {
+  if (kind === 'project') return projectOwn(app.projects.find((p) => p.id === id)) ?? { accent: null, theme: null };
+  const l = app.looks[`${LOOK_KEY[kind]}:${id}`];
+  return { accent: l?.accent ?? null, theme: l?.theme ?? null };
+}
+
+/** Where a chat's / role's theme comes from when it has none of its own: { from: 'role' | 'project' | null } */
+export function inheritedLook(kind, id) {
+  const link = kind === 'chat' ? linkOf(id) : null;
+  const project = link?.project ?? (kind === 'role' ? app.projects.find((p) => p.nodes.some((n) => n.id === id)) : null);
+  if (link && ownLook('role', link.node.id).theme) return { from: 'role' };
+  return { from: project && projectOwn(project).theme ? 'project' : null };
+}
+
+export async function setLook(kind, id, patch) {
+  if (kind === 'project' && 'accent' in patch) {
+    await call('set_project_accent', { projectId: id, accent: patch.accent });
+    return refreshProjects();
+  }
+  saveLooks(L.patchLook(app.looks, `${LOOK_KEY[kind]}:${id}`, patch));
+}
+
+/** The look on screen: { theme (null = the app's), accent (css), colour (for tabs and the sidebar) }. */
+const finish = (levels) => {
+  const l = L.resolveLook(levels);
+  return { theme: l.theme ?? undefined, accent: l.accent || L.THEME_ACCENT, colour: L.lookColour(l) };
+};
+export const projectLook = (project) => finish([projectOwn(project)]);
+export const roleLook = (project, node) => finish([node && ownLook('role', node.id), projectOwn(project)]);
+export function sessionLook(sessionId) {
+  const l = linkOf(sessionId);
+  return finish([ownLook('chat', sessionId), l && ownLook('role', l.node.id), projectOwn(l?.project)]);
+}
+
+export async function copyText(text, say = true) {
+  try {
+    await invoke('clipboard_copy', { text });
+    if (say) toast('Copied.');
+    return true;
+  } catch (e) {
+    toast(e, true);
+    return false;
+  }
+}
+
+export async function renameChat(sessionId) {
+  const was = historyOf(sessionId)?.title ?? '';
+  const title = await ask({ kind: 'input', title: 'Rename chat', value: was, confirm: 'Rename' });
+  if (!title || title === was) return;
+  await call('rename_chat', { sessionId, title });
+  await refreshHistory();
+  const tab = app.tabs.find((t) => t.sessionId === sessionId);
+  if (tab && !linkOf(sessionId)) tab.title = title;
+}
+
+export async function renameProject(project) {
+  const name = await ask({ kind: 'input', title: 'Rename project', value: project.name, confirm: 'Rename' });
+  if (!name || name === project.name) return;
+  await call('rename_project', { projectId: project.id, name });
+  await refreshProjects();
+}

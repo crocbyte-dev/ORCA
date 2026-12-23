@@ -4,13 +4,15 @@
   import {
     app, currentProject, roleStatus, roleTab, visibleSessions, sessionTitle, openNode, newChatInNode, termSlot,
     unreadFor, deliverToNode, nodeToday, restartTab, activeSession, shownTab, pickAndAttach,
+    projectLook, roleLook, sessionLook,
   } from './state.svelte.js';
-  import { accentOf, flowOrder, tilePage, fmtTokens, STATUS_LABEL, isTeam } from './logic.js';
+  import { flowOrder, tilePage, fmtTokens, STATUS_LABEL, isTeam } from './logic.js';
   import Icon from './Icon.svelte';
   import MemberTabs from './MemberTabs.svelte';
   import ViewSwitch from './ViewSwitch.svelte';
 
   const project = $derived(currentProject());
+  const look = $derived(projectLook(project));
   const links = $derived(app.graph?.projectId === project?.id ? app.graph.links : []);
   const order = $derived(project ? flowOrder(project.nodes.map((n) => n.id), links) : []);
   const size = $derived(app.tiles || 4);
@@ -26,7 +28,7 @@
 </script>
 
 {#if project}
-  <section class="tiles grid-bg" style="--accent: {accentOf(project)}" aria-label="Tiled sessions of {project.name}">
+  <section class="tiles grid-bg" data-ctx="project:{project.id}" data-theme={look.theme} style="--accent: {look.accent}" aria-label="Tiled sessions of {project.name}">
     <div class="flow">
       <button class="icon sm" disabled={page.page === 0} aria-label="Previous roles in the flow" onclick={() => go(-1)}><Icon name="left" size={13} /></button>
       <span class="cap">Flow</span>
@@ -53,7 +55,8 @@
           {@const tab = shownTab(n)}
           {@const s = activeSession(n)}
           {@const mail = unreadFor(project.id, id)}
-          <article class="win {st}" class:sel={app.selectedRole === id}>
+          {@const lk = tab ? sessionLook(tab.sessionId) : roleLook(project, n)}
+          <article class="win {st}" class:sel={app.selectedRole === id} data-ctx="role:{project.id}/{id}" data-theme={lk.theme} style="--accent: {lk.accent}">
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
             <header onclick={() => (app.selectedRole = id)}>
               <span class="pos mono">{page.page * size + k + 1}</span>

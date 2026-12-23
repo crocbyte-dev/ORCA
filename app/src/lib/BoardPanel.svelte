@@ -4,6 +4,7 @@
   import {
     app, roleTab, visibleSessions, sessionTitle, openNode, newChatInNode, termSlot, unreadFor, deliverToNode,
     nodeToday, nodeBudget, restartTab, linkSession, openSession, activeSession, shownTab, pickAndAttach,
+    roleLook, sessionLook,
   } from './state.svelte.js';
   import { fmtTokens, shortModel, STATUS_LABEL, isTeam, teamSize } from './logic.js';
   import Icon from './Icon.svelte';
@@ -13,6 +14,7 @@
   let { project, node, rect, open, status, selected, z = 1, onraise = () => {}, onmove, onresize, onlink, ontoggle } = $props();
 
   const team = $derived(isTeam(node));
+  const look = $derived(open && tab ? sessionLook(tab.sessionId) : roleLook(project, node));
   const tab = $derived(shownTab(node));
   const sessions = $derived(visibleSessions(node));
   const active = $derived(activeSession(node));
@@ -42,7 +44,9 @@
   class:open
   class:selected
   data-role-id={node.id}
-  style="left: {rect.x}px; top: {rect.y}px; width: {rect.w}px; height: {rect.h}px; z-index: {z}"
+  data-ctx="role:{project.id}/{node.id}"
+  data-theme={look.theme}
+  style="--accent: {look.accent}; left: {rect.x}px; top: {rect.y}px; width: {rect.w}px; height: {rect.h}px; z-index: {z}"
   onpointerdown={grab}
 >
   <div class="head">

@@ -1,8 +1,7 @@
 <script>
   // Every open session, from every project, in one strip (like browser tabs). Click = show it (in the active
   // pane when split), drag = reorder, or drag onto the work area to split it. Layout buttons on the right.
-  import { app, openNewChat, activateTab, showInSplit, confirmCloseTab, currentTab, liveOf, isAsking, linkOf, setLayout, sessionTitle, dropDragged } from './state.svelte.js';
-  import { accentOf } from './logic.js';
+  import { app, openNewChat, activateTab, showInSplit, confirmCloseTab, currentTab, liveOf, isAsking, linkOf, setLayout, sessionTitle, dropDragged, sessionLook } from './state.svelte.js';
   import Icon from './Icon.svelte';
 
   let strip = $state(null);
@@ -50,13 +49,14 @@
     if (app.page === 'split') showInSplit(t);
     else activateTab(t);
   }
+  const ownColour = (sid) => (app.looks[`s:${sid}`] ? sessionLook(sid).colour : null);
   function parts(t) {
     const l = linkOf(t.sessionId);
     if (l) {
       const [role] = t.title.split(' · ');
-      return { role, project: l.project.name, accent: accentOf(l.project) };
+      return { role, project: l.project.name, accent: sessionLook(t.sessionId).colour };
     }
-    return { role: sessionTitle(t.sessionId), project: '', accent: 'var(--muted)' };
+    return { role: sessionTitle(t.sessionId), project: '', accent: ownColour(t.sessionId) ?? 'var(--muted)' };
   }
 
   // Drag with the pointer (WebKitGTK's own drag-and-drop is unreliable): past 6 px a drag starts; what is under
@@ -127,6 +127,7 @@
         class:drop-before={over?.termId === t.termId && !over.after}
         class:drop-after={over?.termId === t.termId && over.after}
         data-tab={t.termId}
+        data-ctx="tab:{t.termId}"
         style="--tab-accent: {p.accent}"
         data-drop="tab:{t.termId}"
         onpointerdown={(e) => onDown(e, t)}

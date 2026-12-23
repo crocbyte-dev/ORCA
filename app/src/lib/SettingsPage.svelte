@@ -214,7 +214,7 @@
               </button>
             {/each}
           </div>
-          <span class="hint">Showing {THEMES.find((t) => t.id === shownTheme())?.name}. A project's own colour (Inspector › Project) is used on top of any theme.</span>
+          <span class="hint">Showing {THEMES.find((t) => t.id === shownTheme())?.name}. Right-click a project, role or chat › Theme to give it its own colour or theme.</span>
         </div>
         <div class="field">
           <span class="lab">Terminal text</span>
@@ -449,7 +449,7 @@
         </div>
       </div>
       <div class="card about brand">
-        <img class="cb" src={shownTheme() === 'light' ? '/crocbyte-dark.png' : '/crocbyte-light.png'} alt="Crocbyte" />
+        <img class="cb" src={shownTheme() === 'daylight' ? '/crocbyte-dark.png' : '/crocbyte-light.png'} alt="Crocbyte" />
         <p class="hint grow">Made by <b>Crocbyte</b>. Free and open source under the MIT License. Built with Claude (Anthropic's AI), guided, designed and tested by Crocbyte.</p>
       </div>
       <div class="card licenses">

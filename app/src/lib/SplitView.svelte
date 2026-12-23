@@ -1,8 +1,8 @@
 <script>
   // Up to four sessions from any projects at once. Each pane is a full chat or terminal (the session moves in,
   // it isn't restarted). Click a pane to make it active: tab-strip clicks then show their session there.
-  import { openNewChat, app, termSlot, activateTab, showInSplit, clearPane, setActivePane, setLayout, restartTab, linkOf, sessionTitle, liveOf, isAsking, confirmCloseTab } from './state.svelte.js';
-  import { accentOf, paneCount } from './logic.js';
+  import { openNewChat, app, termSlot, activateTab, showInSplit, clearPane, setActivePane, setLayout, restartTab, linkOf, sessionTitle, liveOf, isAsking, confirmCloseTab, sessionLook, projectLook } from './state.svelte.js';
+  import { paneCount } from './logic.js';
   import Icon from './Icon.svelte';
   import ViewSwitch from './ViewSwitch.svelte';
 
@@ -30,12 +30,15 @@
   {#each panes as sid, i (i)}
     {@const t = tabOf(sid)}
     {@const l = t ? linkOf(t.sessionId) : null}
+    {@const look = t ? sessionLook(t.sessionId) : projectLook(null)}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="pane"
       class:active={app.split.active === i}
       class:over={app.dropTarget === `pane:${i}`}
-      style="--accent: {accentOf(l?.project)}"
+      data-theme={look.theme}
+      data-ctx={t ? `tab:${t.termId}` : null}
+      style="--accent: {look.accent}"
       data-drop="pane:{i}"
       onpointerdowncapture={() => setActivePane(i)}
     >

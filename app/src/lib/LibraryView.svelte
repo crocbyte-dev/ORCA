@@ -1,11 +1,11 @@
 <script>
   // Every Claude Code session on this machine. Open, link to a role (or drag onto one in the sidebar),
   // archive, or delete (moved to the Trash).
-  import {
+  import { projectLook,
     app, goLibrary, openSession, linkOf, liveOf, suggestProject, chooseLink, archiveChat, deleteChat, chatToday,
     ago, bytes,
   } from './state.svelte.js';
-  import { accentOf, fmtTokens } from './logic.js';
+  import { fmtTokens } from './logic.js';
   import Icon from './Icon.svelte';
 
   let query = $state('');
@@ -56,7 +56,7 @@
       {@const live = liveOf(h.id)}
       {@const hint = !link ? suggestProject(h) : null}
       {@const tok = chatToday(h.id)}
-      <div class="row" role="listitem" draggable="true" ondragstart={(e) => dragStart(e, h)}>
+      <div class="row" role="listitem" data-ctx="chat:{h.id}" draggable="true" ondragstart={(e) => dragStart(e, h)}>
         <button class="main" onclick={() => openSession(h.id, h.cwd ?? link?.project.root)} title="Open this session">
           <span class="dot" class:waiting={live && live.status !== 'busy'} class:working={live?.status === 'busy'}></span>
           <span class="txt">
@@ -68,7 +68,7 @@
         </button>
         <div class="tags">
           {#if link}
-            <button class="where" style="--accent: {accentOf(link.project)}" onclick={() => chooseLink(h, link.project.id)} title="Linked — click to move">
+            <button class="where" style="--accent: {projectLook(link.project).colour}" onclick={() => chooseLink(h, link.project.id)} title="Linked — click to move">
               <span class="sw"></span>{link.project.name} · {link.node.label}
             </button>
           {:else}

@@ -3,13 +3,15 @@
   // Pan by dragging the background or with the mouse wheel. No zoom, so terminals always stay sharp.
   import {
     app, currentProject, roleStatus, saveGraph, linksOf, refreshHistory, addNode, pref, setPref, autoTalkOf,
+    projectLook,
   } from './state.svelte.js';
-  import { accentOf, boardPos, routeLinks, connectEdge, flowOrder, BAR, WIN } from './logic.js';
+  import { boardPos, routeLinks, connectEdge, flowOrder, BAR, WIN } from './logic.js';
   import BoardPanel from './BoardPanel.svelte';
   import AutoTalkBar from './AutoTalkBar.svelte';
   import Icon from './Icon.svelte';
 
   const project = $derived(currentProject());
+  const look = $derived(projectLook(project));
   const graph = $derived(app.graph?.projectId === project?.id ? app.graph : null);
 
   // live overrides while dragging / resizing (saved on release)
@@ -207,7 +209,7 @@
 
 {#if project}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <section class="board grid-bg" bind:this={el} style="--accent: {accentOf(project)}; background-position: {pan.x}px {pan.y}px" onpointerdown={startPan} onwheel={wheel} aria-label="Board of {project.name}">
+  <section class="board grid-bg" bind:this={el} data-ctx="project:{project.id}" data-theme={look.theme} style="--accent: {look.accent}; background-position: {pan.x}px {pan.y}px" onpointerdown={startPan} onwheel={wheel} aria-label="Board of {project.name}">
     <div class="layer" style="transform: translate({pan.x}px, {pan.y}px)">
       <!-- one large drawing surface in board coordinates (works for panels placed anywhere, even negative) -->
       <svg class="links" viewBox="{-SPAN} {-SPAN} {SPAN * 3} {SPAN * 3}" style="left: {-SPAN}px; top: {-SPAN}px; width: {SPAN * 3}px; height: {SPAN * 3}px" aria-hidden="true">

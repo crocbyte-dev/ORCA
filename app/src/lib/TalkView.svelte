@@ -6,12 +6,14 @@
   import {
     app, currentProject, loadConversation, postToTeam, addNote, roleStatus, sessionStatus, teamMemberIds,
     linksOf, selectRole, openSession, pref, setPref,
+    projectLook,
   } from './state.svelte.js';
-  import { accentOf, isTeam, memberName, ago, miniMarkdown, flowOrder, laneOrder, cardTitle, isLongNote } from './logic.js';
+  import { isTeam, memberName, ago, miniMarkdown, flowOrder, laneOrder, cardTitle, isLongNote } from './logic.js';
   import Icon from './Icon.svelte';
   import AutoTalkBar from './AutoTalkBar.svelte';
 
   const project = $derived(currentProject());
+  const look = $derived(projectLook(project));
   let filter = $state('all'); // 'all' | 'handoffs' | nodeId
   let target = $state('');
   let text = $state('');
@@ -149,7 +151,7 @@
 </script>
 
 {#if project}
-  <section class="talk" style="--accent: {accentOf(project)}">
+  <section class="talk" data-theme={look.theme} style="--accent: {look.accent}">
     <aside class="filters" aria-label="Filter">
       <span class="cap pad">Show</span>
       <button class="f" class:on={filter === 'all'} onclick={() => (filter = 'all')}><Icon name="chat" size={14} /> <span class="grow ellipsis">Everything</span> <span class="n">{items.length}</span></button>
@@ -460,10 +462,7 @@
     min-width: 0;
     font-weight: 600;
     font-size: 11.5px;
-    color: hsl(var(--h) 70% 78%);
-  }
-  :global([data-theme='daylight']) .who {
-    color: hsl(var(--h) 60% 32%);
+    color: hsl(var(--h) var(--who-tone));
   }
   .av {
     flex: none;
