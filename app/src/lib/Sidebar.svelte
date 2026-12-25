@@ -1,12 +1,13 @@
 <script>
   // Library (all / unlinked / archived sessions) · Projects → Roles. Drag a session from the Library onto a role to link it.
   import {
-    app, goLibrary, goProjects, openProject, selectRole, addProject, addNode, roleStatus, unreadFor, unreadTotal,
+    app, goCrews, goKit, goLibrary, goProjects, openProject, selectRole, addProject, addNode, roleStatus, unreadFor, unreadTotal,
     visibleSessions, linkOf, linkSession, chooseLink, nodeBudget, pref, setPref, openSettings, openNewChat, historyOf,
-    openChat, splitChat, chatDot, archiveChat, dropDragged, currentTab, ago, claudeUpdateAvailable, projectLook, sessionLook, roleLook,
+    openChat, chatDot, isEarlier, earlierOf, dropDragged, currentTab, ago, claudeUpdateAvailable, projectLook, sessionLook, roleLook,
   } from './state.svelte.js';
   import { STATUS_LABEL, groupChats, shownChats, tildePath, backgroundAgents } from './logic.js';
   import Icon from './Icon.svelte';
+  import Face from './Face.svelte';
 
   let folded = $state(pref('foldedProjects', {}));
   let dropTarget = $state(null);
@@ -15,6 +16,7 @@
   let gmode = $state(pref('sbGroup', 'folder')); // how unlinked chats are grouped: 'folder' | 'date'
   let gfold = $state(pref('sbFolded', {})); // group key → collapsed
   let rfold = $state(pref('sbRolesFolded', {})); // role id → its chats hidden
+  let vopen = $state({}); // chat id → its earlier versions are shown
   let more = $state({}); // list key → "show all"
   let ghost = $state(null); // { x, y, title } while dragging a chat
   let moved = false; // the click after a drag is not a click
@@ -32,13 +34,33 @@
     visibleSessions(node)
       .map((s) => historyOf(s.id))
       .filter((h) => h && hit(h))
-      .sort((a, b) => (b.mtime ?? 0) - (a.mtime ?? 0));
+      .sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0));
   const labelHit = (t) => !ql || t.toLowerCase().includes(ql);
   const projectShown = (p) => !ql || labelHit(p.name) || p.nodes.some((n) => labelHit(n.label) || roleChats(n).length);
 
-  const openTabs = $derived(app.tabs.filter((t) => t.started && !t.exited && (!ql || t.title.toLowerCase().includes(ql))));
+  // every open chat, the ones that need you first (orange), then working, then the quiet ones
+  let filtering = $state(false);
+  let allOpen = $state(false);
+  const RANK = { waiting: 0, replied: 1, working: 2, idle: 3, '': 4 };
+  const SAYS = { waiting: 'Needs you', replied: 'Replied', working: 'Working', idle: 'Ready', '': '' };
+  const openNow = $derived(
+    app.tabs
+      .filter((t) => !ql || t.title.toLowerCase().includes(ql))
+      .map((t) => {
+        const l = linkOf(t.sessionId);
+        const st = chatDot(t.sessionId);
+        return { t, st, l, name: l ? t.title.split(' · ')[0] : historyOf(t.sessionId)?.title ?? t.title, where: l?.project.name ?? '' };
+      })
+      .sort((a, b) => RANK[a.st] - RANK[b.st]),
+  );
+  const openShown = $derived(allOpen || ql ? openNow : openNow.slice(0, Math.max(6, openNow.filter((o) => RANK[o.st] < 2).length)));
+  /** "⋯" opens the same menu as a right-click on the row. */
+  function menuHere(e) {
+    const r = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left, clientY: r.bottom + 2 }));
+  }
   const bg = $derived(backgroundAgents(app.live).filter((l) => !ql || (l.name ?? "").toLowerCase().includes(ql) || (l.cwd ?? "").toLowerCase().includes(ql)));
-  const unlinkedChats = $derived(app.history.filter((h) => !app.archived.has(h.id) && !linkOf(h.id) && (h.prompts > 0 || app.tabs.some((t) => t.sessionId === h.id))));
+  const unlinkedChats = $derived(app.history.filter((h) => !app.archived.has(h.id) && !isEarlier(h.id) && !linkOf(h.id) && (h.prompts > 0 || app.tabs.some((t) => t.sessionId === h.id))));
   const groups = $derived(groupChats(unlinkedChats, gmode, { home: app.home, query: q }));
   const shown = (id) => currentTab()?.sessionId === id || (app.page === 'split' && app.split.panes.includes(id));
 
@@ -72,14 +94,14 @@
   }
   const chatClick = (h) => (moved ? (moved = false) : openChat(h.id, h.cwd));
 
-  // a chat / role with its own colour or theme shows it as a stripe on its row
-  const mark = (k, id, look) => (app.looks[`${k}:${id}`] ? `--accent: ${look().colour}; box-shadow: inset 3px 0 0 var(--accent)` : null);
+  // a chat / role with its own colour or theme shows it in its row
+  const mark = (k, id, look) => (app.looks[`${k}:${id}`]?.accent || app.looks[`${k}:${id}`]?.theme ? `--accent: ${look().colour}` : null);
 
   const counts = $derived.by(() => {
     let all = 0, unlinked = 0, archived = 0;
     for (const h of app.history) {
       if (app.archived.has(h.id)) archived++;
-      else {
+      else if (!isEarlier(h.id)) {
         all++;
         if (!linkOf(h.id)) unlinked++;
       }
@@ -116,22 +138,27 @@
   }
 </script>
 
-{#snippet chatRow(h, depth)}
-  <div class="row chat d{depth}" data-ctx="chat:{h.id}" style={mark('s', h.id, () => sessionLook(h.id))} class:sel={shown(h.id)} role="presentation" onpointerdown={(e) => chatDown(e, h)}>
+{#snippet chatRow(h, depth, old = false)}
+  <div class="row chat d{depth}" class:old data-ctx="chat:{h.id}" style={mark('s', h.id, () => sessionLook(h.id))} class:cur={shown(h.id)} role="presentation" onpointerdown={(e) => chatDown(e, h)}>
     <span class="cdot {chatDot(h.id)}" aria-hidden="true"></span>
     <button class="grow name ellipsis" class:fresh={chatDot(h.id) === 'replied'} title="{h.title}\n{tildePath(h.cwd ?? '', app.home)}" onclick={() => chatClick(h)}>{h.title}</button>
-    <span class="ago">{ago(h.mtime).replace(' ago', '')}</span>
-    <span class="acts">
-      <button class="icon sm" title="Open beside what you are looking at" aria-label="Split {h.title}" onclick={() => splitChat(h.id, h.cwd)}><Icon name="tiles" size={12} /></button>
-      {#if !linkOf(h.id)}<button class="icon sm" title="Link to a role…" aria-label="Link {h.title} to a role" onclick={() => chooseLink(h)}><Icon name="link" size={12} /></button>{/if}
-      <button class="icon sm" title="Archive (hide; not deleted)" aria-label="Archive {h.title}" onclick={() => archiveChat(h.id, true)}><Icon name="archive" size={12} /></button>
-    </span>
+    <span class="ago">{ago(h.lastAt).replace(' ago', '')}</span>
+    <button class="icon sm acts" title="More" aria-label="More for {h.title}" onclick={menuHere}><Icon name="more" size={15} /></button>
   </div>
+  {#if !old}
+    {@const before = earlierOf(h.id)}
+    {#if before.length}
+      <button class="row vers d{depth}" aria-expanded={!!vopen[h.id]} title="You edited a sent message here. The chat went on in a new copy; these are the ones before it." onclick={() => (vopen = { ...vopen, [h.id]: !vopen[h.id] })}>
+        <Icon name={vopen[h.id] ? 'down' : 'right'} size={10} stroke={2} />{before.length} earlier version{before.length === 1 ? '' : 's'}
+      </button>
+      {#if vopen[h.id]}{#each before as b (b.id)}{@render chatRow(b, depth, true)}{/each}{/if}
+    {/if}
+  {/if}
 {/snippet}
 
 {#if app.sidebar === 'rail'}
 <nav class="rail" aria-label="Library and projects">
-  <button class="ri newchat-i" title="New chat — any folder, no project (Ctrl+Shift+N)" aria-label="New chat" onclick={() => openNewChat()}><Icon name="chat" size={18} /></button>
+  <button class="ri newchat-i" title="New chat — any folder, no project (Ctrl+Shift+N)" aria-label="New chat" onclick={() => openNewChat()}><Icon name="newchat" size={19} /></button>
   <button class="ri" class:sel={app.page === 'projects'} title="All projects" aria-label="All projects" onclick={goProjects}><Icon name="home" size={18} /></button>
   <button class="ri" class:sel={app.page === 'library'} title="Library — {counts.all} sessions" aria-label="Library" onclick={() => goLibrary('all')}><Icon name="library" size={18} /></button>
   <span class="rsep"></span>
@@ -155,33 +182,41 @@
     {/each}
     <button class="ri" title="Add a project folder" aria-label="Add a project folder" onclick={addProject}><Icon name="plus" size={16} /></button>
   </div>
+  <button class="ri" class:sel={app.page === 'crews'} title="Crews" aria-label="Crews" onclick={goCrews}><Icon name="team" size={18} /></button>
+  <button class="ri" class:sel={app.page === 'kit'} title="Skills & rules" aria-label="Skills and rules" onclick={goKit}><Icon name="book" size={18} />{#if app.found.length}<span class="upd" title="A new agent was found"></span>{/if}</button>
   <button class="ri" class:sel={app.page === 'settings'} title="Settings" aria-label="Settings" onclick={() => openSettings()}><Icon name="gear" size={18} />{#if claudeUpdateAvailable()}<span class="upd" title="A newer Claude Code is available"></span>{/if}</button>
 </nav>
 {:else}
 <nav class="side" aria-label="Chats and projects">
-  <button class="newchat" onclick={() => openNewChat()} title="Start a session in any folder — no project needed (Ctrl+Shift+N)">
-    <Icon name="chat" size={15} /><span class="grow">New chat</span><kbd>Ctrl ⇧ N</kbd>
-  </button>
-  <label class="filter">
-    <Icon name="search" size={13} />
-    <input bind:value={q} placeholder="Filter chats and projects…" aria-label="Filter chats and projects" onkeydown={(e) => e.key === 'Escape' && q && ((q = ''), e.stopPropagation())} />
-    {#if q}<button class="x" aria-label="Clear filter" onclick={() => (q = '')}><Icon name="close" size={11} stroke={2} /></button>{/if}
-  </label>
+  <div class="top">
+    <button class="newchat grow" onclick={() => openNewChat()} title="Start a session in any folder — no project needed (Ctrl+Shift+N)">
+      <Icon name="newchat" size={17} /> New chat
+    </button>
+    <button class="icon" class:on={filtering} title="Filter this list" aria-label="Filter chats and projects" onclick={() => ((filtering = !filtering), (q = ''))}><Icon name="search" size={15} /></button>
+  </div>
+  {#if filtering}
+    <label class="filter">
+      <Icon name="search" size={13} />
+      <!-- svelte-ignore a11y_autofocus -->
+      <input bind:value={q} autofocus placeholder="Filter this list…" aria-label="Filter chats and projects" onkeydown={(e) => e.key === 'Escape' && ((q = ''), (filtering = false), e.stopPropagation())} />
+      <button class="x" aria-label="Close filter" onclick={() => ((q = ''), (filtering = false))}><Icon name="close" size={11} stroke={2} /></button>
+    </label>
+  {/if}
 
   <div class="body">
-    {#if openTabs.length}
+    {#if openNow.length}
       <div class="group">
-        <div class="head"><span class="cap">Open now</span><span class="count">{openTabs.length}</span></div>
-        {#each openTabs as t (t.termId)}
-          {@const h = historyOf(t.sessionId)}
-          <div class="row chat" class:sel={shown(t.sessionId)} data-ctx="tab:{t.termId}" style={mark('s', t.sessionId, () => sessionLook(t.sessionId))} role="presentation" onpointerdown={(e) => chatDown(e, { id: t.sessionId, title: t.title })}>
-            <span class="cdot {chatDot(t.sessionId)}" aria-hidden="true"></span>
-            <button class="grow name ellipsis" class:fresh={chatDot(t.sessionId) === 'replied'} title={t.title} onclick={() => chatClick({ id: t.sessionId, cwd: t.cwd })}>{t.title}</button>
-            <span class="acts">
-              <button class="icon sm" title="Open beside what you are looking at" aria-label="Split" onclick={() => splitChat(t.sessionId, t.cwd)}><Icon name="tiles" size={12} /></button>
-            </span>
+        <div class="head"><span class="cap">Open now</span></div>
+        {#each openShown as o (o.t.termId)}
+          <div class="row open" class:cur={shown(o.t.sessionId)} data-ctx="tab:{o.t.termId}" role="presentation" onpointerdown={(e) => chatDown(e, { id: o.t.sessionId, cwd: o.t.cwd, title: o.t.title })}>
+            <button class="grow openbtn" title="{o.t.title}{SAYS[o.st] ? ` — ${SAYS[o.st]}` : ''}" onclick={() => chatClick({ id: o.t.sessionId, cwd: o.t.cwd })}>
+              <Face label={o.l?.node.label ?? ''} id={o.l?.node.id} status={o.st || 'off'} size={26} colour={sessionLook(o.t.sessionId).colour} />
+              <span class="grow ellipsis"><span class="oname">{o.name}</span>{#if o.where}<span class="muted">{' · '}{o.where}</span>{/if}</span>
+              <span class="says" class:needs={RANK[o.st] < 2}>{SAYS[o.st]}</span>
+            </button>
           </div>
         {/each}
+        {#if openShown.length < openNow.length}<button class="row more" onclick={() => (allOpen = true)}>Show {openNow.length - openShown.length} more</button>{/if}
       </div>
     {/if}
 
@@ -217,7 +252,7 @@
           ondragleave={() => (dropTarget = null)}
           ondrop={(e) => dropOnProject(e, project)}
         >
-          <div class="row prow" class:sel={app.page === 'project' && app.selectedProject === project.id && !app.selectedRole}>
+          <div class="row prow" class:cur={app.page === 'project' && app.selectedProject === project.id && !app.selectedRole}>
             <button class="caret" aria-label={folded[project.id] ? 'Show roles' : 'Hide roles'} onclick={() => fold(project.id)}>
               <Icon name={folded[project.id] && !ql ? 'right' : 'down'} size={12} stroke={2} />
             </button>
@@ -237,7 +272,7 @@
               {@const key = `r:${node.id}`}
               <div
                 class="row role"
-                class:sel={app.page === 'project' && app.selectedProject === project.id && app.selectedRole === node.id}
+                class:cur={app.page === 'project' && app.selectedProject === project.id && app.selectedRole === node.id}
                 class:drop={dropTarget === `${project.id}/${node.id}` || app.dropTarget === `role:${project.id}/${node.id}`}
                 data-drop="role:{project.id}/{node.id}"
                 data-ctx="role:{project.id}/{node.id}"
@@ -250,7 +285,7 @@
                   <Icon name={rfold[node.id] && !ql ? 'right' : 'down'} size={11} stroke={2} />
                 </button>
                 <button class="grow rolebtn" title="{node.label} — {STATUS_LABEL[st]}" onclick={() => selectRole(project, node)}>
-                  <span class="dot {st}"></span>
+                  <Face label={node.label} id={node.id} status={st} size={22} colour={roleLook(project, node).colour} />
                   <span class="grow ellipsis">{node.label}</span>
                   {#if n}<span class="badge" title="{n} handoff(s) waiting">{n}</span>{/if}
                   {#if bud.limit}<span class="pct {bud.level}" title="Today's budget used">{Math.round(bud.pct * 100)}%</span>{/if}
@@ -277,11 +312,8 @@
 
     <div class="group">
       <div class="head">
-        <span class="cap">Chats</span>
-        <div class="seg tiny" role="group" aria-label="Group chats by">
-          <button class:on={gmode === 'folder'} onclick={() => setMode('folder')} title="Group by the folder they ran in">Folder</button>
-          <button class:on={gmode === 'date'} onclick={() => setMode('date')} title="Group by when they were last used">Date</button>
-        </div>
+        <span class="cap">Other chats</span>
+        <button class="by" title="Group these chats by folder or by date" onclick={() => setMode(gmode === 'folder' ? 'date' : 'folder')}>by {gmode === 'folder' ? 'folder' : 'date'}</button>
       </div>
       {#each groups as g (g.key)}
         {@const collapsed = gfold[g.key] && !ql}
@@ -302,18 +334,11 @@
     </div>
   </div>
 
-  <div class="libs">
-    <button class="row" class:sel={app.page === 'library' && app.libFilter !== 'archived'} onclick={() => goLibrary('all')} title="Search, archive, delete and link all sessions">
-      <Icon name="library" size={14} /><span class="grow">All sessions</span><span class="count">{counts.all}</span>
-    </button>
-    <button class="row" class:sel={app.page === 'library' && app.libFilter === 'archived'} onclick={() => goLibrary('archived')}>
-      <Icon name="archive" size={14} /><span class="grow">Archived</span><span class="count">{counts.archived}</span>
-    </button>
-  </div>
-
   <div class="foot">
-    <button class="row grow" onclick={addProject}><Icon name="plus" /> New Project</button>
-    <button class="icon" class:on={app.page === 'settings'} title="Settings" aria-label="Settings" onclick={() => openSettings()}><Icon name="gear" size={17} />{#if claudeUpdateAvailable()}<span class="upd" title="A newer Claude Code is available"></span>{/if}</button>
+    <button class="row" class:cur={app.page === 'library'} onclick={() => goLibrary('all')} title="Search, archive, delete and link all sessions, also the archived ones"><Icon name="library" size={17} /><span class="grow">All sessions</span><span class="count">{counts.all}</span></button>
+    <button class="row" class:cur={app.page === 'crews'} title="Your crews, and ones to start from" onclick={goCrews}><Icon name="team" size={17} /><span class="grow">Crews</span></button>
+    <button class="row" class:cur={app.page === 'kit'} title="What every Claude chat should know" onclick={goKit}><Icon name="book" size={17} /><span class="grow">Skills & rules</span>{#if app.found.length}<span class="updt">New</span>{/if}</button>
+    <button class="row" class:cur={app.page === 'settings'} title="Settings" onclick={() => openSettings()}><Icon name="gear" size={17} /><span class="grow">Settings</span>{#if claudeUpdateAvailable()}<span class="updt">Update</span>{/if}</button>
   </div>
 </nav>
 {#if ghost}
@@ -325,28 +350,61 @@
   .newchat {
     display: flex;
     align-items: center;
+    justify-content: center;
     gap: 9px;
-    margin: 0;
-    padding: 7px 10px;
-    border-radius: 9px;
+    height: 38px;
+    border-radius: var(--r-m);
     font-weight: 600;
-    font-size: 13px;
-    color: var(--fg);
-    background: color-mix(in srgb, var(--accent) 16%, var(--surface));
-    border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--line-2));
+    background: var(--surface-3);
   }
   .newchat:hover {
-    background: color-mix(in srgb, var(--accent) 26%, var(--surface));
+    background: color-mix(in srgb, var(--surface-3) 86%, var(--fg));
   }
-  .newchat kbd {
-    font: 10px var(--mono);
+  .newchat:active {
+    transform: scale(0.98);
+  }
+  .grow.newchat {
+    text-align: center;
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .by {
+    font-size: var(--t-xs);
+    flex: none;
+  }
+  .open {
+    height: 40px;
+  }
+  .openbtn {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 100%;
+    min-width: 0;
+  }
+  .oname {
+    color: var(--fg);
+  }
+  .says {
+    flex: none;
+    font-size: var(--t-xs);
     color: var(--muted);
-    padding: 1px 4px;
-    border-radius: 4px;
-    border: 1px solid var(--line-2);
   }
-  .newchat-i {
-    color: var(--accent-fg);
+  .says.needs {
+    color: var(--attn);
+    font-weight: 600;
+  }
+  .by {
+    padding: 2px 7px;
+    border-radius: var(--r-s);
+    color: var(--muted);
+  }
+  .by:hover {
+    background: var(--hover);
+    color: var(--fg);
   }
   .rail {
     height: 100%;
@@ -355,8 +413,6 @@
     align-items: center;
     gap: 6px;
     padding: 10px 0;
-    background: var(--surface);
-    border-right: 1px solid var(--line);
     min-height: 0;
   }
   .rscroll {
@@ -382,27 +438,19 @@
     width: 38px;
     height: 38px;
     flex: none;
-    border-radius: 10px;
+    border-radius: var(--r-m);
     color: var(--fg-2);
   }
   .ri:hover {
-    background: var(--surface-3);
+    background: var(--hover);
     color: var(--fg);
   }
   .ri.sel {
-    background: color-mix(in srgb, var(--accent) 18%, var(--surface-3));
+    background: var(--surface-3);
     color: var(--fg);
   }
-  .proj-i {
-    border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-  }
-  .proj-i.sel {
-    box-shadow: 0 0 12px color-mix(in srgb, var(--accent) 45%, transparent);
-  }
   .mono-letter {
-    font: 700 12px var(--mono);
-    text-transform: uppercase;
+    font: 700 var(--t-s) var(--sans);
     color: var(--accent-fg);
   }
   .live {
@@ -413,7 +461,6 @@
     height: 7px;
     border-radius: 50%;
     background: var(--ok);
-    box-shadow: 0 0 6px var(--ok);
   }
   .rbadge {
     position: absolute;
@@ -422,19 +469,17 @@
     min-width: 16px;
     height: 16px;
     padding: 0 4px;
-    border-radius: 8px;
-    font: 600 10px/16px var(--mono);
-    background: var(--warn);
-    color: #000;
+    border-radius: var(--r-pill);
+    font: 650 11px/16px var(--sans);
+    background: var(--attn);
+    color: var(--on-attn);
   }
   .side {
     height: 100%;
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 12px 10px 10px;
-    background: var(--surface);
-    border-right: 1px solid var(--line);
+    gap: 14px;
+    padding: 4px 4px 12px 10px;
     min-width: 0;
   }
   .group {
@@ -445,13 +490,6 @@
   }
   .projects {
     flex: none;
-  }
-  .scroll {
-    overflow-y: auto;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
   }
   .pad {
     padding: 0 8px 6px;
@@ -472,20 +510,20 @@
     gap: 9px;
     width: 100%;
     min-width: 0;
-    height: 30px;
+    height: 34px;
     padding: 0 8px;
-    border-radius: 7px;
+    border-radius: 10px;
     color: var(--fg-2);
     text-align: left;
   }
   .row:hover {
-    background: var(--surface-3);
+    background: var(--hover);
     color: var(--fg);
   }
-  .row.sel {
-    background: color-mix(in srgb, var(--accent) 16%, var(--surface-3));
+  .row.cur {
+    background: var(--surface-3);
     color: var(--fg);
-    box-shadow: inset 2px 0 0 var(--accent);
+    --behind: var(--surface-3);
   }
   .grow {
     flex: 1;
@@ -493,12 +531,13 @@
     text-align: left;
   }
   .count {
-    font: 11.5px var(--mono);
+    font: var(--t-s) var(--sans);
+    font-variant-numeric: tabular-nums;
     color: var(--muted);
     flex: none;
   }
   .proj {
-    border-radius: 8px;
+    border-radius: var(--r-m);
     border: 1px solid transparent;
   }
   .proj.drop,
@@ -525,9 +564,8 @@
   .swatch {
     width: 10px;
     height: 10px;
-    border-radius: 3px;
+    border-radius: 50%;
     background: var(--accent);
-    box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 60%, transparent);
     flex: none;
   }
   .hover {
@@ -538,8 +576,8 @@
     opacity: 1;
   }
   .role {
-    padding-left: 20px;
-    height: 28px;
+    padding-left: 18px;
+    height: 34px;
     gap: 4px;
   }
   .addrole {
@@ -547,7 +585,7 @@
     gap: 6px;
   }
   .pct {
-    font: 10.5px var(--mono);
+    font: var(--t-xs) var(--sans);
     color: var(--muted);
   }
   .pct.warn {
@@ -558,7 +596,7 @@
   }
   .err {
     margin: 0 0 4px 30px;
-    font-size: 11.5px;
+    font-size: var(--t-s);
     color: var(--err);
   }
   .filter {
@@ -567,13 +605,13 @@
     gap: 7px;
     height: 30px;
     padding: 0 8px;
-    border-radius: 8px;
+    border-radius: var(--r-m);
     border: 1px solid var(--line-2);
-    background: var(--surface-2, var(--surface));
+    background: var(--surface-2);
     color: var(--muted);
   }
   .filter:focus-within {
-    border-color: color-mix(in srgb, var(--accent) 55%, var(--line-2));
+    border-color: var(--muted);
   }
   .filter input {
     flex: 1;
@@ -581,7 +619,7 @@
     border: none;
     outline: none;
     background: transparent;
-    font-size: 12.5px;
+    font-size: var(--t-m);
   }
   .filter .x {
     display: grid;
@@ -594,15 +632,8 @@
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    scrollbar-width: thin;
-  }
-  .libs {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    padding-top: 6px;
-    border-top: 1px solid var(--line);
+    gap: 18px;
+    padding-right: 4px;
   }
   .rolebtn {
     display: flex;
@@ -617,7 +648,7 @@
     height: 26px;
     gap: 6px;
     padding-left: 4px;
-    font-size: 11.5px;
+    font-size: var(--t-s);
     color: var(--muted);
     font-weight: 600;
   }
@@ -626,13 +657,13 @@
   }
   .more {
     height: 24px;
-    font-size: 11.5px;
+    font-size: var(--t-s);
     color: var(--muted);
     padding-left: 34px;
   }
   .chat {
-    height: 27px;
-    gap: 7px;
+    height: 30px;
+    gap: 9px;
     cursor: default;
     user-select: none;
   }
@@ -640,10 +671,29 @@
     padding-left: 18px;
   }
   .chat.d2 {
-    padding-left: 40px;
+    padding-left: 44px;
+  }
+  .chat.old {
+    padding-left: 34px;
+  }
+  .chat.old.d2 {
+    padding-left: 60px;
+  }
+  .chat.old:not(.cur) .name {
+    color: var(--muted);
+  }
+  .vers {
+    height: 22px;
+    gap: 5px;
+    padding-left: 34px;
+    font-size: var(--t-xs);
+    color: var(--muted);
+  }
+  .vers.d2 {
+    padding-left: 60px;
   }
   .chat .name {
-    font-size: 12.5px;
+    font-size: var(--t-m);
   }
   .chat .name.fresh {
     color: var(--fg);
@@ -656,7 +706,12 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--warn, #e0a030);
+    background: var(--attn);
+  }
+  .updt {
+    font-size: var(--t-xs);
+    font-weight: 600;
+    color: var(--attn);
   }
   button:has(> .upd) {
     position: relative;
@@ -676,39 +731,32 @@
   .cdot.working {
     background: var(--ok);
     border-color: transparent;
-    box-shadow: 0 0 6px var(--ok);
   }
   .cdot.waiting {
     background: var(--warn);
     border-color: transparent;
-    box-shadow: 0 0 6px var(--warn);
   }
   .cdot.replied {
-    background: var(--accent);
+    background: var(--attn);
     border-color: transparent;
-    box-shadow: 0 0 6px var(--accent);
   }
   .ago {
-    font: 10.5px var(--mono);
+    font: var(--t-xs) var(--sans);
     color: var(--muted);
     flex: none;
   }
   .acts {
     display: none;
-    gap: 0;
-    flex: none;
   }
   .chat:hover .acts,
+  :global([data-menu-open]) .acts,
   .chat:focus-within .acts {
-    display: inline-flex;
+    display: inline-grid;
   }
   .chat:hover .ago,
+  :global([data-menu-open]) .ago,
   .chat:focus-within .ago {
     display: none;
-  }
-  .seg.tiny button {
-    padding: 1px 7px;
-    font-size: 10.5px;
   }
   .ghost {
     position: fixed;
@@ -716,12 +764,12 @@
     pointer-events: none;
     max-width: 280px;
     padding: 5px 10px;
-    border-radius: 8px;
-    font-size: 12px;
+    border-radius: var(--r-m);
+    font-size: var(--t-s);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    background: var(--surface);
+    background: var(--surface-2);
     border: 1px solid var(--accent);
     box-shadow: var(--shadow);
   }
@@ -730,12 +778,7 @@
   }
   .foot {
     display: flex;
-    align-items: center;
-    gap: 4px;
-    padding-top: 8px;
-    border-top: 1px solid var(--line);
-  }
-  .foot .row {
-    color: var(--muted);
+    flex-direction: column;
+    gap: 2px;
   }
 </style>

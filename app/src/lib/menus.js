@@ -1,14 +1,17 @@
 // What each right-click menu offers. Every builder returns a function that makes the items, so a menu that stays
 // open (theme, colour) redraws with the new state. Where: elements carry data-ctx="chat:<session id>",
 // "tab:<term id>", "project:<id>" or "role:<project id>/<role id>"; chats, terminals and text boxes are recognised.
+import { saveProjectAsCrew } from './crew.svelte.js';
+import { followOnPhone, stopFollowing } from './follow.svelte.js';
 import { invoke } from '@tauri-apps/api/core';
 import {
   app, openChat, openInSplit, historyOf, linkOf, chooseLink, unlinkSession, archiveChat, deleteChat, renameChat, sessionTitle,
   confirmCloseTab, openProject, openNewChat, currentTab, addNode, renameProject, removeProject, openNode, newChatInNode,
   activeSession, renameNode, deleteNode, setLook, ownLook, ask, toast, copyText, attachPaths, openSettings, addProject,
-  openSwitcher, setTabView, inheritedLook,
+  openSwitcher, setTabView, inheritedLook, openFile,
 } from './state.svelte.js';
 import { ACCENTS, THEMES, uriListToPaths } from './logic.js';
+import { FACES, FACE_IDS, faceFor, resolveFace } from './faces.js';
 
 const SEP = { sep: true };
 const ZONES = [['right', 'Right'], ['left', 'Left'], ['top', 'Top'], ['bottom', 'Bottom']];
@@ -31,7 +34,7 @@ function themeMenu(kind, id) {
       {
         label: 'Custom colour…', icon: 'palette', checked: !!custom, hint: custom ? own.accent : '',
         run: async () => {
-          const c = await ask({ kind: 'colour', title: 'Custom colour', value: own.accent ?? '#a78bfa', confirm: 'Use it' });
+          const c = await ask({ kind: 'colour', title: 'Custom colour', value: own.accent ?? ACCENTS[0], confirm: 'Use it' });
           if (c) setLook(kind, id, { accent: c });
         },
       },
@@ -42,6 +45,18 @@ function themeMenu(kind, id) {
     ];
   };
 }
+
+/** A role's character: automatic (from its name) or one you pick. Own pictures are set in the details panel. */
+const faceMenu = (n) => () => {
+  const saved = app.looks[`r:${n.id}`]?.face;
+  const own = !!saved && !!resolveFace(saved).src;
+  return [
+    { label: `Automatic (${FACES[faceFor(n.label)].name})`, checked: !saved, keep: true, run: () => setLook('role', n.id, { face: null }) },
+    own && { label: 'Your picture', checked: true, keep: true, run: () => {} },
+    SEP,
+    ...FACE_IDS.map((id) => ({ label: FACES[id].name, checked: saved === id, keep: true, run: () => setLook('role', n.id, { face: id }) })),
+  ].filter(Boolean);
+};
 
 const openFolder = (path) => invoke('open_external', { path }).catch((e) => toast(e, true));
 
@@ -60,8 +75,9 @@ function chatItems(sessionId, { inside = false } = {}) {
     { label: 'Rename…', icon: 'edit', disabled: !h, title: h ? '' : 'Send a first message, then it can be renamed', run: () => renameChat(sessionId) },
     { label: link ? 'Move to another role…' : 'Link to a role…', icon: 'link', disabled: !h, run: () => chooseLink(h, link?.project.id) },
     link && { label: `Unlink from ${link.node.label}`, run: () => unlinkSession(link.project, link.node, sessionId) },
-    { label: 'Copy folder path', icon: 'clip', run: () => copyText(cwd) },
+    { label: 'Copy folder path', icon: 'copy', run: () => copyText(cwd) },
     { label: 'Open folder', icon: 'folder', run: () => openFolder(cwd) },
+    { label: 'View a file…', icon: 'note', title: 'Markdown, PDF, images and text', run: async () => { const f = await invoke('pick_files').catch((e) => toast(e, true)); if (f?.[0]) openFile(f[0]); } },
     SEP,
     { label: archived ? 'Unarchive' : 'Archive', icon: 'archive', disabled: !h, run: () => archiveChat(sessionId, !archived) },
     { label: 'Delete…', icon: 'trash', danger: true, disabled: !h, run: () => deleteChat(sessionId) },
@@ -76,6 +92,7 @@ function tabItems(termId, opts) {
     ...chatItems(tab.sessionId, opts),
     SEP,
     { label: tab.view === 'chat' ? 'Switch to Terminal' : 'Switch to Chat', icon: 'terminal', run: () => setTabView(tab, tab.view === 'chat' ? 'terminal' : 'chat') },
+    !tab.provider && { label: tab.follow ? 'Stop following on phone' : 'Follow on phone…', icon: 'phone', title: 'See this chat in the Claude app', run: () => (tab.follow ? stopFollowing(tab) : followOnPhone(tab)) },
     { label: 'Close', icon: 'close', title: 'Stops the session; the conversation is kept', run: () => confirmCloseTab(tab) },
     { label: 'Close others', disabled: !others.length, run: async () => { for (const t of others) await confirmCloseTab(t); } },
   ];
@@ -90,14 +107,16 @@ function projectItems(id) {
     { label: 'Open board', icon: 'board', run: () => openProject(id, 'board') },
     { label: 'New chat…', icon: 'chat', run: () => openNewChat(p.root, { projectId: id, where: 'tab' }) },
     { label: 'New chat in split…', icon: 'tiles', disabled: !currentTab(), title: currentTab() ? '' : 'Open a chat first, then a new one can go beside it', run: () => openNewChat(p.root, { projectId: id, where: 'beside' }) },
+    { label: 'Add a crew…', icon: 'team', disabled: !!p.error, run: () => (app.templatePick = p) },
+    { label: 'Save as a crew…', icon: 'archive', disabled: !!p.error || !p.nodes.length, run: () => saveProjectAsCrew(p) },
     { label: 'Add a role…', icon: 'plus', disabled: !!p.error, run: () => addNode(p) },
     SEP,
     { label: 'Theme', icon: 'palette', sub: themeMenu('project', id) },
     { label: 'Rename…', icon: 'edit', run: () => renameProject(p) },
-    { label: 'Copy folder path', icon: 'clip', run: () => copyText(p.root) },
+    { label: 'Copy folder path', icon: 'copy', run: () => copyText(p.root) },
     { label: 'Open folder', icon: 'folder', disabled: !!p.error, run: () => openFolder(p.root) },
     SEP,
-    { label: 'Remove from ORCA…', icon: 'close', danger: true, run: () => removeProject(p) },
+    { label: 'Remove from Yeacrew…', icon: 'close', danger: true, run: () => removeProject(p) },
   ];
 }
 
@@ -118,6 +137,7 @@ function roleItems(projectId, nodeId) {
     },
     { label: 'New session', icon: 'plus', run: () => newChatInNode(p, n) },
     SEP,
+    { label: 'Character', icon: 'sparkle', sub: faceMenu(n) },
     { label: 'Theme', icon: 'palette', sub: themeMenu('role', nodeId) },
     { label: 'Rename…', icon: 'edit', run: () => renameNode(p, n) },
     SEP,
@@ -186,7 +206,7 @@ function messageItems(target, termId) {
   const code = target.closest('.codeblk')?.querySelector('pre')?.textContent.replace(/\n$/, '');
   const href = target.closest('a')?.getAttribute('href');
   return () => [
-    { label: 'Copy', icon: 'clip', disabled: !picked, run: () => copyText(picked) },
+    { label: 'Copy', icon: 'copy', disabled: !picked, run: () => copyText(picked) },
     code && { label: 'Copy this block', run: () => copyText(code) },
     href && { label: 'Copy link', run: () => copyText(href) },
     whole && { label: item.kind === 'assistant' ? 'Copy whole reply' : 'Copy message', run: () => copyText(whole) },
@@ -197,23 +217,30 @@ function messageItems(target, termId) {
 
 /** A real terminal: its own selection, and paste as typed text. */
 function terminalItems(el) {
-  const t = el.orca;
+  const t = el.yeacrew;
   const picked = t.selection();
   return () => [
-    { label: 'Copy', icon: 'clip', disabled: !picked, run: () => copyText(picked) },
+    { label: 'Copy', icon: 'copy', disabled: !picked, run: () => copyText(picked) },
     { label: 'Paste', run: () => t.paste() },
     SEP,
     ...tabItems(t.termId(), { inside: true }).slice(1),
   ];
 }
 
+/** The list row, tab or card that was clicked, to keep it marked while its menu is open (null for big areas). */
+export function rowOf(target) {
+  if (target.closest('input, textarea, .yeacrew-term, .yeacrew-chat')) return null;
+  const el = target.closest('.row') ?? target.closest('[data-ctx]');
+  return el && !/^(HEADER|SECTION|ARTICLE)$/.test(el.tagName) && el.offsetHeight <= 200 ? el : null;
+}
+
 /** The menu for what was clicked (a function that makes its items), or null for none. */
 export function menuFor(target) {
-  const term = target.closest('.orca-term');
-  if (term?.orca) return terminalItems(term);
+  const term = target.closest('.yeacrew-term');
+  if (term?.yeacrew) return terminalItems(term);
   const box = target.closest('input, textarea');
   if (box && (box.tagName === 'TEXTAREA' || TEXTY.test(box.type))) return inputItems(box);
-  const chat = target.closest('.orca-chat');
+  const chat = target.closest('.yeacrew-chat');
   if (chat) return messageItems(target, chat.dataset.term);
   const picked = getSelection()?.toString() ?? '';
   const [, kind, id] = /^(\w+):(.*)$/.exec(target.closest('[data-ctx]')?.dataset.ctx ?? '') ?? [];
@@ -221,6 +248,6 @@ export function menuFor(target) {
   if (kind === 'tab') return () => tabItems(id);
   if (kind === 'project') return () => projectItems(id);
   if (kind === 'role') return () => roleItems(...id.split('/'));
-  if (app.modal || app.newChat || app.switcher || app.viewer || picked) return picked ? () => [{ label: 'Copy', icon: 'clip', run: () => copyText(picked) }] : null;
+  if (app.modal || app.newChat || app.switcher || app.viewer || picked) return picked ? () => [{ label: 'Copy', icon: 'copy', run: () => copyText(picked) }] : null;
   return appItems;
 }

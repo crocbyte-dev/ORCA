@@ -49,11 +49,8 @@ pub fn open_external(path: String) -> Result<(), String> {
         return Err(format!("not found: {path}"));
     }
     #[cfg(target_os = "windows")]
-    let mut cmd = {
-        let mut c = std::process::Command::new("cmd");
-        c.args(["/C", "start", ""]);
-        c
-    };
+    // not `cmd /C start`: a shell would read characters like & in a file name as commands
+    let (mut cmd, path) = (std::process::Command::new("explorer.exe"), path.replace('/', "\\"));
     #[cfg(target_os = "macos")]
     let mut cmd = std::process::Command::new("open");
     #[cfg(all(unix, not(target_os = "macos")))]

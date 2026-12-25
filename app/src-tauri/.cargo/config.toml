@@ -1,0 +1,3 @@
+# The ready-made speech libraries for Windows (sherpa-onnx) use the static C runtime, so Yeacrew has to as well.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

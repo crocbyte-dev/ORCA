@@ -16,8 +16,16 @@ pub struct Msg {
     ts: Option<String>,
 }
 
+/// Claude Code's own folder: ~/.claude, or where CLAUDE_CONFIG_DIR says (Claude Code follows it too).
+pub(crate) fn claude_dir() -> Option<PathBuf> {
+    match std::env::var_os("CLAUDE_CONFIG_DIR") {
+        Some(d) if !d.is_empty() => Some(PathBuf::from(d)),
+        _ => dirs::home_dir().map(|h| h.join(".claude")),
+    }
+}
+
 pub(crate) fn projects_root() -> Option<PathBuf> {
-    dirs::home_dir().map(|h| h.join(".claude/projects"))
+    claude_dir().map(|c| c.join("projects"))
 }
 
 /// Session ids are UUIDs; anything else is refused so it can never become a path trick.
@@ -263,6 +271,7 @@ pub(crate) fn hits_by_session(hits: &[ChatHits]) -> HashMap<&str, u32> {
 
 // ---------- delete (to Trash) ----------
 
+#[cfg(not(windows))]
 /// The user's Trash (freedesktop spec): $XDG_DATA_HOME/Trash or ~/.local/share/Trash.
 fn trash_root() -> Option<PathBuf> {
     std::env::var_os("XDG_DATA_HOME")
@@ -272,6 +281,7 @@ fn trash_root() -> Option<PathBuf> {
         .map(|d| d.join("Trash"))
 }
 
+#[cfg(any(test, not(windows)))]
 fn percent_encode_path(p: &Path) -> String {
     let mut out = String::new();
     for b in p.to_string_lossy().bytes() {
@@ -284,6 +294,7 @@ fn percent_encode_path(p: &Path) -> String {
     out
 }
 
+#[cfg(any(test, not(windows)))]
 /// Move one file or folder into the Trash with a .trashinfo, so a file manager can restore it
 /// to its original place. Returns where it went.
 pub(crate) fn move_to_trash(path: &Path, trash: &Path) -> std::io::Result<PathBuf> {
@@ -311,11 +322,52 @@ pub(crate) fn move_to_trash(path: &Path, trash: &Path) -> std::io::Result<PathBu
     use std::io::Write;
     write!(info_file, "[Trash Info]\nPath={}\nDeletionDate={date}\n", percent_encode_path(&abs))?;
     let dest = files.join(&name);
-    if let Err(e) = std::fs::rename(&abs, &dest) {
+    let moved = std::fs::rename(&abs, &dest).or_else(|e| {
+        if e.kind() != std::io::ErrorKind::CrossesDevices {
+            return Err(e);
+        }
+        // another disk: a full copy first, and only then is the original removed
+        copy_whole(&abs, &dest).inspect_err(|_| remove_whole(&dest).unwrap_or(()))
+    });
+    if let Err(e) = moved {
         let _ = std::fs::remove_file(info.join(format!("{name}.trashinfo")));
-        return Err(e); // e.g. different disk: refuse rather than half-delete
+        return Err(e);
+    }
+    if abs.symlink_metadata().is_ok() {
+        remove_whole(&abs)?; // if this stops halfway, everything is in the Trash already
     }
     Ok(dest)
+}
+
+#[cfg(any(test, not(windows)))]
+fn remove_whole(path: &Path) -> std::io::Result<()> {
+    if path.symlink_metadata()?.is_dir() { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) }
+}
+
+#[cfg(any(test, not(windows)))]
+/// A file or a folder with everything in it; links stay links.
+fn copy_whole(from: &Path, to: &Path) -> std::io::Result<()> {
+    let kind = from.symlink_metadata()?.file_type();
+    if kind.is_dir() {
+        std::fs::create_dir(to)?;
+        for e in std::fs::read_dir(from)? {
+            let e = e?;
+            copy_whole(&e.path(), &to.join(e.file_name()))?;
+        }
+        return Ok(());
+    }
+    #[cfg(unix)]
+    if kind.is_symlink() {
+        return std::os::unix::fs::symlink(std::fs::read_link(from)?, to);
+    }
+    if !kind.is_file() {
+        return Err(std::io::Error::other("this is not a normal file"));
+    }
+    std::fs::copy(from, to)?;
+    if let (Ok(m), Ok(f)) = (from.metadata().and_then(|m| m.modified()), std::fs::OpenOptions::new().append(true).open(to)) {
+        let _ = f.set_modified(m);
+    }
+    Ok(())
 }
 
 /// Everything Claude Code keeps for one chat, under `claude_dir` (~/.claude).
@@ -330,7 +382,12 @@ pub(crate) fn chat_paths(claude_dir: &Path, id: &str) -> Vec<PathBuf> {
     out.into_iter().filter(|p| p.exists()).collect()
 }
 
+#[cfg(any(test, not(windows)))]
 pub(crate) fn delete_chat_in(claude_dir: &Path, trash: &Path, id: &str, running: bool) -> Result<usize, String> {
+    delete_chat_with(claude_dir, id, running, |p| move_to_trash(p, trash).map(|_| ()).map_err(|e| e.to_string()))
+}
+
+fn delete_chat_with(claude_dir: &Path, id: &str, running: bool, bin: impl Fn(&Path) -> Result<(), String>) -> Result<usize, String> {
     if !valid_id(id) {
         return Err("not a chat id".into());
     }
@@ -345,7 +402,7 @@ pub(crate) fn delete_chat_in(claude_dir: &Path, trash: &Path, id: &str, running:
     let (transcript, rest): (Vec<_>, Vec<_>) = paths.into_iter().partition(|p| p.extension().is_some_and(|x| x == "jsonl"));
     let mut n = 0;
     for p in rest.iter().chain(transcript.iter()) {
-        move_to_trash(p, trash).map_err(|e| format!("{}: {e}", p.display()))?;
+        bin(p).map_err(|e| format!("{}: {e}", p.display()))?;
         n += 1;
     }
     Ok(n)
@@ -354,10 +411,30 @@ pub(crate) fn delete_chat_in(claude_dir: &Path, trash: &Path, id: &str, running:
 /// Delete a chat from Claude Code by moving its files to the Trash (restorable).
 #[tauri::command]
 pub fn delete_chat(session_id: String) -> Result<usize, String> {
-    let home = dirs::home_dir().ok_or("no home folder")?;
-    let trash = trash_root().ok_or("no Trash folder")?;
-    let running = crate::live::list_live().iter().any(|l| l.session_id.as_deref() == Some(session_id.as_str()));
-    delete_chat_in(&home.join(".claude"), &trash, &session_id, running)
+    let n = trash_chat(&session_id)?;
+    crate::share::on_deleted(&session_id);
+    Ok(n)
+}
+
+/// This system's files of a chat -> Trash / Recycle Bin.
+pub(crate) fn trash_chat(id: &str) -> Result<usize, String> {
+    let claude = claude_dir().ok_or("no home folder")?;
+    let running = crate::live::list_live().iter().any(|l| l.session_id.as_deref() == Some(id));
+    #[cfg(windows)]
+    return delete_chat_with(&claude, id, running, |p| {
+        // the Recycle Bin wants plain back-slash paths
+        trash::delete(p.to_string_lossy().replace('/', "\\")).map_err(|e| e.to_string())
+    });
+    #[cfg(not(windows))]
+    return delete_chat_in(&claude, &trash_root().ok_or("no Trash folder")?, id, running);
+}
+
+/// Any file or folder -> Trash / Recycle Bin. On another disk than the Trash it is refused, never deleted.
+pub(crate) fn to_trash(path: &Path) -> Result<(), String> {
+    #[cfg(windows)]
+    return trash::delete(path.to_string_lossy().replace('/', "\\")).map_err(|e| e.to_string());
+    #[cfg(not(windows))]
+    return move_to_trash(path, &trash_root().ok_or("no Trash folder")?).map(|_| ()).map_err(|e| format!("{}: {e}", path.display()));
 }
 
 /// Rename a chat the way Claude Code does: its title file beside the transcript (that one wins and is safe while

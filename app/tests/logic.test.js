@@ -8,7 +8,7 @@ import {
   paste, handoffInfo, deliveryMessage, askHandoffMessage, unreadFor, unreadTotal,
   effective, dayKey, lastDays, chatUsage, nodeUsage, budgetState, fmtTokens, parseTokens, addTokens,
   nodeLaunchArgs, agentUsage, shortModel, validAgentName, AGENT_PRESETS,
-  fuzzyScore, rankItems, shortcutFor, SHORTCUTS, TEMPLATES, templatePositions, templateAgents, autoDeliverLinks,
+  fuzzyScore, rankItems, shortcutFor, SHORTCUTS, autoDeliverLinks,
   budgetPrompt, nudgeLevel, budgetNudge, NUDGE_AT, stripAnsi, isHomeTrustPrompt, TRUST_YES_KEYS,
   trustPromptKind, inProject, trustDecision, migrateTrustMode, yesSelected,
   ACCENTS, accentOf, boardStatus, flowOrder, tilePage, exitPoint, linkGeometry, boardPos, looksLikeQuestion,
@@ -526,35 +526,6 @@ test('auto flag survives canvas round-trip and shows on the link', () => {
   assert.equal(flowFromGraph(p, g).edges[0].label, '⚡ auto');
 });
 
-// ---------- templates ----------
-
-test('templates are well-formed: unique labels, links between their own nodes, known subagents', () => {
-  for (const t of TEMPLATES) {
-    const labels = t.nodes.map((n) => n.label);
-    assert.equal(new Set(labels).size, labels.length, t.id);
-    for (const [a, b] of t.links) assert.ok(labels.includes(a) && labels.includes(b) && a !== b, `${t.id}: ${a}->${b}`);
-    for (const n of t.nodes) {
-      assert.ok(n.role.length > 40, `${t.id}/${n.label} has a real role`);
-      for (const a of templateAgents(n)) assert.ok(a.name && a.prompt && a.tools.length, a.name);
-    }
-  }
-});
-
-test('template nodes go in a new row below existing ones', () => {
-  const t = TEMPLATES[0];
-  assert.deepEqual(templatePositions(t, {}).map((p) => p.y), [60, 60, 60]);
-  const below = templatePositions(t, { x: { x: 0, y: 500 } });
-  assert.ok(below[0].y > 500 + NODE_H);
-  assert.ok(below[1].x > below[0].x);
-});
-
-test('template agents are copies, not shared objects', () => {
-  const n = TEMPLATES[0].nodes.find((x) => x.label === 'Test');
-  const a = templateAgents(n);
-  a[0].tools.push('Write');
-  assert.ok(!templateAgents(n)[0].tools.includes('Write'));
-});
-
 // ---------- auto-deliver ----------
 
 test('auto-deliver only when the receiver chat is open, idle and free', () => {
@@ -717,7 +688,7 @@ test('bytes', () => {
   assert.equal(bytes(154_179_615), '147.0 MB');
 });
 
-// ---------- ORCA ----------
+// ---------- Yeacrew ----------
 
 test('project accent: chosen colour or the default', () => {
   assert.equal(accentOf({ accent: '#2dd4bf' }), '#2dd4bf');
@@ -728,7 +699,8 @@ test('project accent: chosen colour or the default', () => {
 
 test('board status = border colour', () => {
   assert.equal(boardStatus({ live: 'busy' }), 'working');
-  assert.equal(boardStatus({ live: 'idle' }), 'waiting');
+  assert.equal(boardStatus({ live: 'idle' }), 'idle', 'open with nothing new is quiet');
+  assert.equal(boardStatus({ live: 'idle', replied: true }), 'waiting', 'a reply you have not read needs you');
   assert.equal(boardStatus({ live: 'busy', asking: true }), 'waiting', 'asking you something beats busy');
   assert.equal(boardStatus({ live: null }), 'off');
   assert.equal(boardStatus({ live: 'busy', blocked: true }), 'attention');
@@ -806,6 +778,8 @@ test('auto-talk gate', () => {
   assert.equal(autoTalkGate({ ...at, rounds: 10 }, 120_000).reason, 'rounds');
   assert.equal(autoTalkGate(at, 150_000).reason, 'tokens');
   assert.equal(autoTalkGate(undefined, 0).reason, 'off');
+  assert.equal(autoTalkGate({ ...at, daily: 300_000 }, 299_999).ok, true, 'a daily limit replaces the token cap');
+  assert.equal(autoTalkGate({ ...at, daily: 300_000 }, 300_000).reason, 'day');
   assert.deepEqual(AUTOTALK, { maxRounds: 30, tokenCap: 100_000 });
 });
 
@@ -822,16 +796,16 @@ test('ask for a handoff only after a finished turn that wrote none', () => {
   assert.ok(!shouldAskForHandoff({ ...base, afterAsk: true }), 'never ask twice in a row');
 });
 
-// ---------- ORCA 1.1: themes, teams, conversation ----------
+// ---------- Yeacrew 1.1: themes, teams, conversation ----------
 
-test('themes: five, old names migrate, system follows the OS', () => {
-  assert.deepEqual(THEMES.map((t) => t.id), ['midnight', 'graphite', 'abyss', 'nebula', 'daylight']);
+test('themes: soft first, old names migrate, system follows the OS', () => {
+  assert.deepEqual(THEMES.map((t) => t.id), ['soft', 'soft-light', 'midnight', 'graphite', 'abyss', 'nebula', 'daylight']);
   assert.equal(migrateTheme('dark'), 'midnight');
   assert.equal(migrateTheme('light'), 'daylight');
   assert.equal(migrateTheme('abyss'), 'abyss');
   assert.equal(migrateTheme('bogus'), 'system');
-  assert.equal(resolveTheme('system', true), 'daylight');
-  assert.equal(resolveTheme('system', false), 'midnight');
+  assert.equal(resolveTheme('system', true), 'soft-light');
+  assert.equal(resolveTheme('system', false), 'soft');
   assert.equal(resolveTheme('nebula', true), 'nebula');
 });
 
@@ -905,7 +879,7 @@ test('teamDue: lead woken by anyone, members only by the lead or you, own posts 
   const m2later = teamDue(entries, entries[1].offset, teamNode, 1);
   assert.ok(!m2later.due);
   // you can wake anyone
-  const you = parseEntries('## t · from you (written in ORCA)\nHi team\n');
+  const you = parseEntries('## t · from you (written in Yeacrew)\nHi team\n');
   assert.ok(teamDue(you, 0, teamNode, 2).due);
   assert.ok(!teamDue(entries, 9999, teamNode, 0).due);
 });
@@ -922,7 +896,7 @@ test('team messages', () => {
   assert.match(askLeadMessage('Test 1', '/p/TEAM.md', []), /summarise the result/);
 });
 
-test('conversationItems: ordered by when ORCA saw them, heading time within one read', () => {
+test('conversationItems: ordered by when Yeacrew saw them, heading time within one read', () => {
   const conv = {
     links: [{ id: 'product->creative', from: 'product', to: 'creative', text: '## 2026-12-18 10:10 UTC · from Product 1\nBuild a habit app\n', delivered: 999 }],
     teams: [
@@ -1001,7 +975,7 @@ test('auto-delivery never types into a session Claude Code marks as waiting (per
   assert.equal(autoDeliverLinks(links, ctx('busy')).length, 0);
 });
 
-// ---------- ORCA 1.2 ----------
+// ---------- Yeacrew 1.2 ----------
 test('notes and posts must be brief and point to .md files', () => {
   const team = { id: 'c', label: 'Creative', team: 2, members: ['a', 'b'] };
   for (const text of [
@@ -1063,6 +1037,7 @@ test('lane cards and lane order', () => {
   assert.equal(cardTitle('\n## **Pick: B** (meds)\nmore'), 'Pick: B (meds)');
   assert.equal(cardTitle('- `PRODUCT.md` written'), 'PRODUCT.md written');
   assert.equal(cardTitle('x'.repeat(200)).length, 90);
+  assert.equal(cardTitle('**Result:** 12 pass'), 'Result: 12 pass');
   assert.equal(cardTitle(''), '');
   assert.deepEqual(laneOrder(['p', 'c'], [{ from: 'c', to: 'd' }, { role: 'x' }]), ['p', 'c', 'd', 'x']);
 });
@@ -1141,7 +1116,7 @@ test('path helpers', () => {
   assert.deepEqual(midOfPath([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }]), { x: 10, y: 0 });
 });
 
-// ---------- ORCA 1.3.1 fixes ----------
+// ---------- Yeacrew 1.3.1 fixes ----------
 test('every agent prompt says to write files with the file tools, not the shell', () => {
   const team = { id: 'd', label: 'Dev', team: 2, members: ['a', 'b'] };
   for (const t of [teamPrompt(team, 0, '/T'), teamPrompt(team, 1, '/T'), handoffInfo('Test', [], [{ fromLabel: 'Dev' }]), handoffInfo('Dev', [{ toLabel: 'Test', path: '/h' }], [])])
@@ -1151,18 +1126,18 @@ test('every agent prompt says to write files with the file tools, not the shell'
 });
 
 test('reopening a finished team: only posts since auto-talk started (and yours) are delivered', () => {
-  const text = '## t · from Creative 2\nAck, done.\n## t · from you (written in ORCA)\nNew brief\n## t · from Creative 2\nNew idea\n';
+  const text = '## t · from Creative 2\nAck, done.\n## t · from you (written in Yeacrew)\nNew brief\n## t · from Creative 2\nNew idea\n';
   const all = parseEntries(text);
   const base = all[2].offset; // auto-talk started after "you"'s post
   const d = deliverableEntries(all, base);
-  assert.deepEqual(d.map((e) => e.author), ['you (written in ORCA)', 'Creative 2']);
+  assert.deepEqual(d.map((e) => e.author), ['you (written in Yeacrew)', 'Creative 2']);
   assert.equal(deliverableEntries(all, 0).length, 3, 'no mark: everything');
   // the lead (Creative 1) is not woken by the old ack alone
   const onlyOld = deliverableEntries(parseEntries('## t · from Creative 2\nAck\n'), 999);
   assert.ok(!teamDue(onlyOld, 0, { label: 'Creative', team: 2, members: ['a', 'b'] }, 0).due);
 });
 
-test('conversation items carry whether ORCA saw them arrive live', () => {
+test('conversation items carry whether Yeacrew saw them arrive live', () => {
   const conv = { links: [], teams: [{ nodeId: 'dev', text: '## 2026-12-19 17:33 UTC · from Test\nAPPROVED\n' }] };
   const [it] = conversationItems(conv, (x) => x, () => 5, () => true);
   assert.equal(it.live, true);
@@ -1173,10 +1148,10 @@ test('conversation items carry whether ORCA saw them arrive live', () => {
 import { optArgs, cleanSplit, fillPanes, splitForDrop, paneCount, resetLabel, untilLabel } from '../src/lib/logic.js';
 
 test('chat box options become CLI args; the default mode comes from Settings', () => {
-  assert.deepEqual(optArgs({}, 'default'), []);
+  assert.deepEqual(optArgs({}, 'default'), ['--permission-mode', 'default'], 'Ask is passed too: the terminal has its own default');
   assert.deepEqual(optArgs({}, 'auto'), ['--permission-mode', 'auto']);
   assert.deepEqual(optArgs({ model: 'haiku', effort: 'low', mode: 'plan' }, 'auto'), ['--model', 'haiku', '--effort', 'low', '--permission-mode', 'plan']);
-  assert.deepEqual(optArgs({ mode: 'default' }, 'auto'), [], 'a chat set back to Ask stays Ask');
+  assert.deepEqual(optArgs({ mode: 'default' }, 'auto'), ['--permission-mode', 'default'], 'a chat set back to Ask stays Ask');
 });
 
 test('split: saved state is cleaned; panes are filled', () => {
@@ -1209,7 +1184,7 @@ test('reset labels', () => {
 import { looseChatArgs, recentFolders, folderNeedsOk, tildePath, optArgs as optArgs15, shortcutFor as shortcutFor15 } from '../src/lib/logic.js';
 
 test('looseChatArgs: new session id, optional name / instructions, then the picked options', () => {
-  assert.deepEqual(looseChatArgs('S'), ['--session-id', 'S']);
+  assert.deepEqual(looseChatArgs('S'), ['--session-id', 'S', '--permission-mode', 'default']);
   assert.deepEqual(
     looseChatArgs('S', { name: ' Tax ', system: ' Be brief ', opts: { model: 'haiku', effort: 'low', mode: 'plan', addDirs: ['/a', '/b'] } }),
     ['--session-id', 'S', '--name', 'Tax', '--append-system-prompt', 'Be brief', '--model', 'haiku', '--effort', 'low', '--permission-mode', 'plan', '--add-dir', '/a', '--add-dir', '/b'],
@@ -1218,15 +1193,15 @@ test('looseChatArgs: new session id, optional name / instructions, then the pick
 });
 
 test('optArgs keeps extra folders on restart', () => {
-  assert.deepEqual(optArgs15({ addDirs: ['/x', ''] }), ['--add-dir', '/x']);
+  assert.deepEqual(optArgs15({ addDirs: ['/x', ''] }), ['--permission-mode', 'default', '--add-dir', '/x']);
 });
 
 test('recentFolders: saved first, then newest sessions, then home; no duplicates, capped', () => {
   const hist = [
-    { cwd: '/p/old', mtime: 1 },
-    { cwd: '/p/new/', mtime: 9 },
-    { cwd: '/saved', mtime: 5 },
-    { cwd: null, mtime: 10 },
+    { cwd: '/p/old', lastAt: 1 },
+    { cwd: '/p/new/', lastAt: 9 },
+    { cwd: '/saved', lastAt: 5 },
+    { cwd: null, lastAt: 10 },
   ];
   assert.deepEqual(recentFolders(['/saved'], hist, '/home/u'), ['/saved', '/p/new', '/p/old', '/home/u']);
   assert.equal(recentFolders([], hist, '/home/u', 2).length, 2);
@@ -1278,11 +1253,11 @@ test('setupItems: falls back without Claude\'s list; Auto only when supported', 
 });
 
 // ---------- 1.7 ----------
-import { groupChats, shownChats } from '../src/lib/logic.js';
+import { groupChats, shownChats, chatVersions } from '../src/lib/logic.js';
 
 test('groupChats by folder: newest group first, home labelled, filter on title/folder', () => {
   const now = new Date(2026, 11, 22, 15).getTime();
-  const h = (id, cwd, ageH, title = id) => ({ id, cwd, title, mtime: now - ageH * 3600_000 });
+  const h = (id, cwd, ageH, title = id) => ({ id, cwd, title, lastAt: now - ageH * 3600_000 });
   const chats = [h('a', '/home/u', 5), h('b', '/p/x', 1), h('c', '/home/u', 2), h('d', null, 9)];
   const g = groupChats(chats, 'folder', { home: '/home/u', now });
   assert.deepEqual(g.map((x) => x.label), ['x', '~ (home)', 'No folder']);
@@ -1294,7 +1269,7 @@ test('groupChats by folder: newest group first, home labelled, filter on title/f
 test('groupChats by date: Today / Yesterday / This week / Older', () => {
   const now = new Date(2026, 11, 22, 15).getTime();
   const day = (n) => now - n * 86400_000;
-  const chats = [{ id: 't', mtime: now - 3600_000 }, { id: 'y', mtime: day(1) }, { id: 'w', mtime: day(4) }, { id: 'o', mtime: day(20) }];
+  const chats = [{ id: 't', lastAt: now - 3600_000 }, { id: 'y', lastAt: day(1) }, { id: 'w', lastAt: day(4) }, { id: 'o', lastAt: day(20) }];
   assert.deepEqual(groupChats(chats, 'date', { now }).map((g) => g.label), ['Today', 'Yesterday', 'This week', 'Older']);
 });
 
@@ -1360,4 +1335,12 @@ test('lookColour and patchLook', () => {
   l = patchLook(l, 's:1', { accent: '#111111' });
   assert.deepEqual(l, { 's:1': { theme: 'abyss', accent: '#111111' } });
   assert.deepEqual(patchLook(l, 's:1', { theme: null, accent: null }), {}, 'empty entries are dropped');
+});
+
+test('versions of an edited chat fold into the newest one', () => {
+  const h = (id, lastAt, replacedBy) => ({ id, lastAt, replacedBy });
+  const v = chatVersions([h('c', 9), h('b', 5, 'c'), h('a', 2, 'b'), h('x', 7), h('gone', 1, 'deleted')]);
+  assert.deepEqual(v.into, { b: 'c', a: 'c' });
+  assert.deepEqual(v.earlier, { c: ['b', 'a'] });
+  assert.doesNotThrow(() => chatVersions([h('p', 1, 'q'), h('q', 2, 'p')])); // never loops
 });

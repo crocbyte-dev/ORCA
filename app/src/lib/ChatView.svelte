@@ -14,21 +14,26 @@
 </script>
 
 <script>
-  // One session shown as ORCA's own chat: `claude` in stream-json mode (chat.rs), drawn from chatlogic.js items.
+  import { isAbsPath, baseName } from './logic.js';
+  // One session shown as Yeacrew's own chat: `claude` in stream-json mode (chat.rs), drawn from chatlogic.js items.
   import { onMount, tick } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import { renderMarkdown } from './markdown.js';
   import {
     app, chatSay, chatAnswer, chatAnswerQuestion, interruptTab, restartTab, markExited, markSeen, toast, sessionBudget,
-    linkOf, providerById, attachPaths, chatSetModel, chatSetEffort, chatSetMode, editAndResend, openFile,
+    linkOf, providerById, attachPaths, newestOf, openChat, chatSetModel, chatSetEffort, chatSetMode, editAndResend, openFile,
   } from './state.svelte.js';
   import {
     newChat, fromHistory, toolSummary, toolDiff, alwaysLabel, isImagePath, initLine, slashQuery, filterCommands, mentionAt,
-    filterFiles, suggestReplies, editPoint, itemText, filePathOf,
+    filterFiles, suggestReplies, editPoint, itemText, filePathOf, chatSetup,
   } from './chatlogic.js';
-  import { providerModels, fmtTokens, shortModel, uriListToPaths, PERM_MODES, permLabel } from './logic.js';
+  import { providerModels, fmtTokens, uriListToPaths, describeChat } from './logic.js';
   import Icon from './Icon.svelte';
-  import Pick from './Pick.svelte';
+  import Face from './Face.svelte';
+  import ChatSettings from './ChatSettings.svelte';
+  import MicButton from './MicButton.svelte';
+  import { voice } from './voice.svelte.js';
+  import { insertSpoken } from './speech.js';
 
   let { tab } = $props();
   let el = $state(null);
@@ -44,6 +49,7 @@
   const chat = $derived(app.chats[tab.termId]);
   const draft = $derived(app.drafts[tab.termId] ?? { text: '', files: [] });
   const link = $derived(linkOf(tab.sessionId));
+  const newer = $derived(app.versions.into[tab.sessionId] ? newestOf(tab.sessionId) : null);
   const bud = $derived(link ? sessionBudget(link.node, tab.sessionId) : null);
   const perm = $derived(chat?.perms[0] ?? null);
   const who = $derived(tab.title.split(' · ')[0]);
@@ -252,7 +258,7 @@
       });
     }
   }
-  const lastOwn = () => [...(chat?.items ?? [])].reverse().find((i) => i.kind === 'user' && !i.orca)?.text ?? '';
+  const lastOwn = () => [...(chat?.items ?? [])].reverse().find((i) => i.kind === 'user' && !i.yeacrew)?.text ?? '';
   function onKey(e) {
     if (menu) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -290,6 +296,17 @@
     updateMenu();
     autoGrow();
   }
+  /** spoken words go in at the cursor; you read them and send them yourself */
+  function spoken(t) {
+    const d = ensureDraft();
+    const at = input && d.text ? [input.selectionStart ?? d.text.length, input.selectionEnd ?? d.text.length] : [0, 0];
+    const next = insertSpoken(d.text, t, ...at);
+    d.text = next.text;
+    tick().then(() => {
+      input?.focus();
+      input?.setSelectionRange(next.pos, next.pos);
+    });
+  }
   function autoGrow() {
     if (!input) return;
     input.style.height = 'auto';
@@ -300,32 +317,13 @@
     tick().then(autoGrow);
   });
 
-  // ---- model / effort / mode
+  // ---- model / effort / permission: said in one line, changed in one panel
   const prov = $derived(tab.provider ? providerById(tab.provider) : null);
-  const models = $derived(tab.provider ? providerModels(prov) : (chat?.models ?? []));
-  // the model this session runs: picked here, else what Claude reported, else the role's --model, else the default
-  const argModel = $derived.by(() => {
-    const i = (tab.args ?? []).lastIndexOf('--model');
-    return i >= 0 ? tab.args[i + 1] : '';
-  });
-  const curModel = $derived(
-    models.find((m) => m.value === tab.opts?.model) ??
-      (tab.provider ? models.find((m) => m.value === chat?.model) : null) ??
-      models.find((m) => m.resolvedModel === chat?.model && m.value !== 'default') ??
-      models.find((m) => m.value === argModel) ??
-      (!chat?.model && !argModel ? models.find((m) => m.value === 'default') : null) ??
-      null,
-  );
-  const modelItems = $derived(models.map((m) => ({ value: m.value, label: m.displayName ?? m.value, hint: m.description })));
-  const efforts = $derived((curModel ?? models[0])?.supportedEffortLevels ?? ['low', 'medium', 'high', 'xhigh', 'max']);
-  const effortItems = $derived([{ value: '', label: 'Default', hint: "The model's own default" }, ...efforts.map((l) => ({ value: l, label: l[0].toUpperCase() + l.slice(1), hint: { low: 'Fastest, fewest tokens', medium: 'Balanced', high: 'Thinks more', xhigh: 'Thinks a lot', max: 'Deepest thinking, most tokens' }[l] ?? '' }))]);
-  const mode = $derived(chat?.permMode || tab.opts?.mode || 'default');
-  const modeItems = $derived(PERM_MODES.filter((m) => m.value !== 'auto' || !curModel || curModel.supportsAutoMode !== false).map((m) => ({ ...m })));
-  const modeTone = $derived(mode === 'bypassPermissions' ? 'bad' : mode === 'plan' ? 'warn' : mode === 'auto' || mode === 'acceptEdits' ? 'good' : '');
-
-  // ---- context meter
-  let ctxOpen = $state(false);
   const ctx = $derived(chat?.ctx);
+  const setup = $derived(chatSetup(tab, chat, prov, tab.provider ? providerModels(prov) : []));
+  const segments = $derived([...setup.segments.filter((x) => x.key !== 'usage'), ...describeChat({ budget: bud })]); // the ring shows the memory
+  const setters = { model: chatSetModel, effort: chatSetEffort, mode: chatSetMode };
+  const sections = $derived(setup.sections.map((s) => ({ ...s, onpick: (v) => setters[s.key](tab, v) })));
 
   // ---- suggested replies (Claude's own, else made from the reply: options / yes-no)
   const lastAssistantText = $derived.by(() => {
@@ -428,18 +426,10 @@
       if (p) openFile(p);
     }
   }
-  const absPath = (p) => (p?.startsWith('/') ? p : p ? `${tab.cwd}/${p}` : null);
-  async function pickToView() {
-    try {
-      const ps = await invoke('pick_files');
-      if (ps?.[0]) openFile(ps[0]);
-    } catch (e) {
-      toast(e, true);
-    }
-  }
+  const absPath = (p) => (isAbsPath(p) ? p : p ? `${tab.cwd}/${p}` : null);
   const removeFile = (f) => (ensureDraft().files = draft.files.filter((x) => x !== f));
   // pasted images are saved as "<timestamp>-pasted-image.png": show just "pasted-image.png"
-  const fileName = (p) => p.split('/').pop().replace(/^\d{8}-\d{9}-/, '');
+  const fileName = (p) => baseName(p).replace(/^\d{8}-\d{9}-/, '');
 
   // paste: an image on the clipboard (or copied files) become attachments; text pastes as text
   async function onPaste(e) {
@@ -526,14 +516,18 @@
   const liveBlocks = $derived(chat?.live ? Object.values(chat.live.blocks) : []);
   const liveText = $derived(liveBlocks.filter((b) => b.type === 'text').map((b) => b.text).join(''));
   const thinkingNow = $derived(liveBlocks.some((b) => b.type === 'thinking'));
-  const initials = $derived(who.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase());
+  // who speaks: the role's character and name
+  const faceId = $derived(link?.node.id ?? null);
+  const faceName = $derived(link?.node.label ?? '');
+  const speaker = $derived(link ? who : 'Claude');
+  const mood = $derived(perm ? 'waiting' : 'working');
   const todosLeft = $derived(chat?.todos ? chat.todos.filter((t) => t.status !== 'completed').length : 0);
   let todosOpen = $state(true);
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="orca-chat"
+  class="yeacrew-chat"
   data-term={tab.termId}
   class:dropping
   bind:this={el}
@@ -563,17 +557,17 @@
         <p class="muted center">Loading the conversation…</p>
       {:else if chat && !chat.items.length && !chat.busy}
         <div class="empty">
-          <Icon name="chat" size={26} stroke={1.3} />
-          <p>Say hello to <b>{who}</b>. Drop or paste files and screenshots right into the box below.</p>
+          <Face label={faceName} id={faceId} status="busy" size={72} />
+          <p>Say hello to <b>{speaker}</b>. Drop or paste files and screenshots right into the box below.</p>
         </div>
       {/if}
 
       {#each chat?.items ?? [] as it, n (it.key)}
         {@const hit = find?.hits[find.at] === it.key}
-        {#if it.kind === 'user' && it.orca}
-          <details class="orca-card" class:hit data-key={it.key}>
-            <summary><Icon name="mail" size={13} /> <b>{it.orca.title}</b> <span class="muted">from ORCA</span></summary>
-            <pre>{it.orca.body}</pre>
+        {#if it.kind === 'user' && it.yeacrew}
+          <details class="yeacrew-card" class:hit data-key={it.key}>
+            <summary><Icon name="mail" size={13} /> <b>{it.yeacrew.title}</b> <span class="muted">from Yeacrew</span></summary>
+            <pre>{it.yeacrew.body}</pre>
           </details>
         {:else if it.kind === 'user'}
           <div class="you" class:queued={it.queued} class:hit data-key={it.key}>
@@ -595,16 +589,17 @@
             {:else if it.text}
               <div class="bubble">{it.text}</div>
               <div class="acts">
-                <button class="act" title="Copy" aria-label="Copy message" onclick={() => copy(it.text)}>⧉</button>
-                {#if editPoint(it) && !tab.exited}<button class="act" title="Edit and resend" aria-label="Edit message" onclick={() => startEdit(it)}><Icon name="edit" size={11} /></button>{/if}
+                <button class="act" title="Copy" aria-label="Copy message" onclick={() => copy(it.text)}><Icon name="copy" size={14} /></button>
+                {#if editPoint(it) && !tab.exited}<button class="act" title="Edit and resend" aria-label="Edit message" onclick={() => startEdit(it)}><Icon name="edit" size={14} /></button>{/if}
               </div>
             {/if}
             {#if it.queued}<span class="meta">queued — sent when the current reply ends</span>{/if}
           </div>
         {:else if it.kind === 'assistant'}
           <div class="ai" class:hit data-key={it.key}>
-            <span class="av" class:ghost={chat.items[n - 1]?.kind === 'assistant'} aria-hidden="true">{initials}</span>
+            {#if app.faces !== 'dots'}<span class="av">{#if chat.items[n - 1]?.kind !== 'assistant'}<Face label={faceName} id={faceId} size={36} />{/if}</span>{/if}
             <div class="ai-body">
+              {#if chat.items[n - 1]?.kind !== 'assistant'}<b class="nm">{speaker}</b>{/if}
               {#each it.blocks as b, k (b.id ?? `${it.key}-${k}`)}
                 {#if b.type === 'text'}
                   <div class="md">{@html md(b.text)}</div>
@@ -639,7 +634,7 @@
                 {/if}
               {/each}
               {#if it.blocks.some((b) => b.type === 'text')}
-                <div class="ai-acts"><button class="act copy-ai" title="Copy the whole reply" aria-label="Copy reply" onclick={() => copy(it.blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n\n'))}>⧉ Copy</button></div>
+                <div class="ai-acts"><button class="act copy-ai" title="Copy the whole reply" aria-label="Copy reply" onclick={() => copy(it.blocks.filter((b) => b.type === 'text').map((b) => b.text).join('\n\n'))}><Icon name="copy" size={14} /> Copy</button></div>
               {/if}
             </div>
           </div>
@@ -650,16 +645,16 @@
 
       {#if liveText}
         <div class="ai">
-          <span class="av" aria-hidden="true">{initials}</span>
-          <div class="ai-body"><div class="md">{@html md(liveText)}<span class="caret" aria-hidden="true"></span></div></div>
+          {#if app.faces !== 'dots'}<span class="av"><Face label={faceName} id={faceId} status="working" size={36} /></span>{/if}
+          <div class="ai-body"><b class="nm">{speaker}</b><div class="md">{@html md(liveText)}<span class="caret" aria-hidden="true"></span></div></div>
         </div>
       {:else if chat?.busy && !perm}
-        <div class="working" role="status"><span class="dots"><i></i><i></i><i></i></span> {thinkingNow ? 'Thinking…' : `${who} is working…`}</div>
+        <div class="working" role="status">{#if app.faces !== 'dots'}<span class="av"><Face label={faceName} id={faceId} status="working" size={36} /></span>{/if}<span class="dots"><i></i><i></i><i></i></span> {thinkingNow ? 'Thinking…' : 'Working…'}</div>
       {/if}
 
       {#if perm}
         <div class="perm" role="alertdialog" aria-label="Permission needed">
-          <div class="ph"><Icon name="key" size={14} /> <b>{who} wants to use {perm.tool}</b> <span class="muted small">nothing runs until you answer · auto-talk waits</span></div>
+          <div class="ph">{#if app.faces === 'dots'}<Icon name="shield" size={18} />{:else}<Face label={faceName} id={faceId} status={mood} size={36} />{/if} <b>{perm.tool === 'AskUserQuestion' ? `${speaker} asks you something` : perm.tool === 'ExitPlanMode' ? `${speaker} has a plan` : `${speaker} wants to use ${perm.tool}`}</b> <span class="muted small">nothing runs until you answer · auto-talk waits</span></div>
           {#if perm.tool === 'AskUserQuestion'}
             {#each perm.input.questions ?? [] as q (q.question)}
               <div class="q">
@@ -672,7 +667,7 @@
               </div>
             {/each}
             <div class="pa">
-              <button class="btn small primary" disabled={!(perm.input.questions ?? []).every((q) => picks[q.question])} onclick={answerQuestions}>Answer</button>
+              <button class="btn small allow" disabled={!(perm.input.questions ?? []).every((q) => picks[q.question])} onclick={answerQuestions}>Answer</button>
               <button class="btn small" onclick={() => answer('deny')}>Skip</button>
             </div>
           {:else}
@@ -696,9 +691,9 @@
               </div>
             {:else}
               <div class="pa">
-                <button class="btn small primary" onclick={() => answer('allow')}>{perm.tool === 'ExitPlanMode' ? 'Approve plan' : 'Allow once'}</button>
+                <button class="btn small allow" onclick={() => answer('allow')}>{perm.tool === 'ExitPlanMode' ? 'Approve plan' : 'Allow once'}</button>
                 {#if alwaysLabel(perm)}<button class="btn small" title="Saved in this project's .claude/settings.local.json" onclick={() => answer('always')}>Always allow <span class="mono muted">{alwaysLabel(perm)}</span></button>{/if}
-                <button class="btn small danger-o" onclick={() => answer('deny')}>{perm.tool === 'ExitPlanMode' ? 'Keep planning' : 'Deny'}</button>
+                <button class="btn small" onclick={() => answer('deny')}>{perm.tool === 'ExitPlanMode' ? 'Keep planning' : 'Deny'}</button>
                 <span class="spacer"></span>
                 <button class="btn small ghost" onclick={() => answer('deny-why')}>Deny and say why…</button>
               </div>
@@ -718,6 +713,9 @@
     <button class="latest" onclick={() => scrollDown(true)}><Icon name="down" size={12} stroke={2} /> Latest</button>
   {/if}
 
+  {#if newer}
+    <p class="older">This is an earlier version. The chat went on after you edited a message. <button class="btn small" onclick={() => openChat(newer.id, newer.cwd)}>Open the newest</button></p>
+  {/if}
   <div class="composer" class:off={tab.exited || tab.blocked}>
     {#if menu}
       <div class="menu" role="listbox" aria-label={menu.kind === 'cmd' ? 'Commands' : 'Files'}>
@@ -766,7 +764,7 @@
         {/each}
       </div>
     {/if}
-    <label class="sr" for="msg-{tab.termId}">Message {who}</label>
+    <label class="sr" for="msg-{tab.termId}">Message {speaker}</label>
     <textarea
       id="msg-{tab.termId}"
       class="composer-input"
@@ -779,51 +777,45 @@
       onfocus={() => (app.focusTerm = tab.termId)}
       rows="2"
       disabled={tab.exited || tab.blocked}
-      placeholder={tab.blocked ? 'Budget reached — typing is paused.' : `Message ${who}…`}
+      placeholder={tab.blocked ? 'Budget reached — typing is paused.' : `Message ${speaker}…`}
       title="Enter sends · Shift+Enter new line · / commands · @ files · ↑ last message · Esc stops · Ctrl+F find"
     ></textarea>
     <div class="bar">
-      <button class="icon sm" title="Attach files" aria-label="Attach files" onclick={pick}><Icon name="clip" size={14} /></button>
-      <button class="icon sm" title="Open a file in the viewer (Markdown, PDF, images, text)" aria-label="View a file" onclick={pickToView}><Icon name="note" size={14} /></button>
-      {#if models.length}
-        <Pick label={curModel?.displayName?.replace(/ \(.*\)$/, '') || shortModel(chat.model) || argModel || 'Model'} title="Model — applies from the next message" items={modelItems} value={curModel?.value ?? null} onpick={(v) => chatSetModel(tab, v)} />
-      {:else if chat?.model}<span class="pill mono">{shortModel(chat.model)}</span>{/if}
-      {#if prov}<span class="pill" title="This chat runs on {prov.name}, not your Claude account">{prov.name}</span>{/if}
-      {#if models.length}
-        {#if !prov}<Pick label={`Effort: ${tab.opts?.effort || 'default'}`} title="Effort — how much it thinks" items={effortItems} value={tab.opts?.effort ?? ''} onpick={(v) => chatSetEffort(tab, v)} />{/if}
-        <Pick label={permLabel(mode)} title="Permissions — what it may do without asking" items={modeItems} value={mode} tone={modeTone} onpick={(v) => chatSetMode(tab, v)} />
-      {/if}
-      {#if ctx}
-        <span class="ctxw">
-          <button class="ctx mono" title="Context window: {fmtTokens(ctx.used)} of {fmtTokens(ctx.max)}{ctx.compactAt ? ` · compacts at ${fmtTokens(ctx.compactAt)}` : ''} — click for details" onclick={() => (ctxOpen = !ctxOpen)}>
-            <svg width="14" height="14" viewBox="0 0 36 36" aria-hidden="true"><circle cx="18" cy="18" r="15" fill="none" stroke="var(--line-2)" stroke-width="5" /><circle cx="18" cy="18" r="15" fill="none" stroke={ctx.pct > 0.8 ? 'var(--warn)' : 'var(--accent)'} stroke-width="5" stroke-dasharray="{Math.max(1, ctx.pct * 94.2)} 94.2" transform="rotate(-90 18 18)" /></svg>
-            {Math.round(ctx.pct * 100)}%
-          </button>
-          {#if ctxOpen}
-            <div class="ctxpop" role="dialog" aria-label="Context usage">
-              <b>Context: {fmtTokens(ctx.used)} / {fmtTokens(ctx.max)}</b>
-              {#each ctx.cats as c (c.name)}<div class="cr"><span>{c.name}</span><span class="mono">{fmtTokens(c.tokens)}</span></div>{/each}
-              {#if ctx.compactAt}<div class="muted small">Compacts automatically at {fmtTokens(ctx.compactAt)}. Type /compact to do it now.</div>{/if}
-            </div>
+      <button class="icon" title="Add files or photos (or paste / drop them here)" aria-label="Add files or photos" onclick={pick}><Icon name="plus" size={18} /></button>
+      <ChatSettings {segments} {sections} full={ctx?.max ? ctx.pct : null} hasExtra={!!ctx || !!bud?.limit || !!prov} empty={chat?.started ? 'Settings' : 'Starting…'}>
+        {#snippet extra()}
+          {#if prov}<div class="cr"><span>Runs on</span><span>{prov.name}, not your Claude account</span></div>{/if}
+          {#if bud?.limit}<div class="cr"><span>Today's budget</span><span class="mono">{fmtTokens(bud.used)} / {fmtTokens(bud.limit)}</span></div>{/if}
+          {#if ctx}
+            <div class="cr"><b>Conversation memory</b><span class="mono">{fmtTokens(ctx.used)} / {fmtTokens(ctx.max)}</span></div>
+            {#each ctx.cats as c (c.name)}<div class="cr"><span>{c.name}</span><span class="mono">{fmtTokens(c.tokens)}</span></div>{/each}
+            {#if ctx.compactAt}<div class="muted small">Shortened by itself at {fmtTokens(ctx.compactAt)}. Type /compact to do it now.</div>{/if}
           {/if}
-        </span>
-      {/if}
-      {#if bud?.limit}
-        <span class="meter mono" title="Today's budget for this session">
-          <span class="mbar"><span class="fill {bud.level}" style="width: {Math.min(100, bud.pct * 100)}%"></span></span>{fmtTokens(bud.used)} / {fmtTokens(bud.limit)}
-        </span>
-      {/if}
+        {/snippet}
+      </ChatSettings>
       <span class="spacer"></span>
+      <MicButton id={tab.termId} ontext={spoken} disabled={tab.exited || tab.blocked} />
       {#if chat?.busy}
-        <button class="btn small danger-o" onclick={() => interruptTab(tab)}><Icon name="stop" size={11} /> Stop</button>
+        <button class="btn" onclick={() => interruptTab(tab)}><Icon name="stop" size={14} /> Stop</button>
       {/if}
-      <button class="btn small primary send" disabled={(!draft.text.trim() && !draft.files.length) || tab.exited || tab.blocked} onclick={() => send()}><Icon name="send" size={12} /> Send</button>
+      {#if (voice.phase === 'off' || voice.owner !== tab.termId) && (!chat?.busy || draft.text.trim() || draft.files.length)}<button class="btn primary send" title="Send (Enter)" aria-label="Send" disabled={(!draft.text.trim() && !draft.files.length) || tab.exited || tab.blocked} onclick={() => send()}><Icon name="send" size={17} /></button>{/if}
     </div>
   </div>
 </div>
 
 <style>
-  .orca-chat {
+  .older {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 4px 10px;
+    margin: 0;
+    padding: 6px 16px;
+    font-size: var(--t-s);
+    color: var(--attn);
+  }
+  .yeacrew-chat {
     position: absolute;
     inset: 0;
     display: flex;
@@ -831,12 +823,19 @@
     --term-bg: var(--chat-bg); /* chats follow a light theme; terminals stay dark */
     background: var(--chat-bg);
     container-type: inline-size;
+    --behind: var(--bg);
+    /* Settings › Chat text size */
+    --t-xs: calc(12px * var(--chat-scale));
+    --t-s: calc(12.5px * var(--chat-scale));
+    --t-m: calc(14px * var(--chat-scale));
+    --t-l: calc(16px * var(--chat-scale));
+    font-size: var(--t-m);
     color: var(--fg);
   }
   .hit {
     outline: 2px solid var(--warn);
     outline-offset: 4px;
-    border-radius: 8px;
+    border-radius: var(--r-m);
   }
   .find {
     position: absolute;
@@ -847,8 +846,8 @@
     align-items: center;
     gap: 6px;
     padding: 4px 6px 4px 10px;
-    border-radius: 9px;
-    background: var(--surface);
+    border-radius: var(--r-m);
+    background: var(--surface-2);
     border: 1px solid var(--line-2);
     box-shadow: var(--shadow);
   }
@@ -857,25 +856,26 @@
     border: none;
     outline: none;
     background: transparent;
-    font-size: 12.5px;
+    font-size: var(--t-m);
   }
   .act {
     display: grid;
     place-items: center;
     width: 22px;
     height: 22px;
-    border-radius: 6px;
+    border-radius: var(--r-s);
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--t-s);
   }
   .act:hover {
-    background: var(--surface-3);
+    background: var(--hover);
     color: var(--fg);
   }
   .acts {
     display: flex;
     gap: 2px;
     opacity: 0;
+    margin-bottom: -12px;
     transition: opacity 0.12s;
   }
   .you:hover .acts,
@@ -888,7 +888,7 @@
   .ai-acts {
     display: flex;
     gap: 2px;
-    margin-top: -3px;
+    margin: -4px 0 -16px;
     opacity: 0;
     transition: opacity 0.12s;
   }
@@ -896,11 +896,13 @@
   .ai-acts:focus-within {
     opacity: 1;
   }
-  .copy-ai {
+  .ai-acts .copy-ai {
+    display: inline-flex;
+    align-items: center;
     width: auto;
     padding: 0 7px;
     gap: 4px;
-    font-size: 11.5px;
+    font-size: var(--t-s);
   }
   /* Code blocks and tool output: a Copy button inside the block's top right corner. Bar and block share one
      grid cell, so the button can ride down a long block while you scroll but never leaves it. */
@@ -938,11 +940,11 @@
     align-items: center;
     height: 22px;
     padding: 0 9px;
-    border-radius: 6px;
+    border-radius: var(--r-s);
     border: 1px solid var(--line-2);
     background: var(--surface-3);
     color: var(--fg-2);
-    font: 500 11px/1 var(--sans);
+    font: 500 var(--t-xs)/1 var(--sans);
     white-space: nowrap;
     cursor: pointer;
   }
@@ -965,10 +967,10 @@
     box-sizing: border-box;
     resize: vertical;
     padding: 8px 10px;
-    border-radius: 10px;
-    border: 1px solid var(--accent);
-    background: var(--surface);
-    font: 13.5px/1.5 var(--sans);
+    border-radius: var(--r-m);
+    border: 1px solid var(--line-2);
+    background: var(--surface-2);
+    font: var(--t-m)/1.5 var(--sans);
   }
   .eb {
     display: flex;
@@ -979,7 +981,7 @@
     flex: none;
   }
   .edit-box .small {
-    font-size: 11px;
+    font-size: var(--t-xs);
   }
   .tool {
     position: relative;
@@ -992,13 +994,13 @@
     height: 22px;
     display: grid;
     place-items: center;
-    border-radius: 6px;
+    border-radius: var(--r-s);
     color: var(--muted);
-    background: var(--surface);
+    background: var(--surface-2);
   }
   .open-f:hover {
     color: var(--fg);
-    background: var(--surface-3);
+    background: var(--hover);
   }
   .md :global(code) {
     cursor: text;
@@ -1013,10 +1015,10 @@
     align-items: center;
     gap: 5px;
     padding: 5px 12px;
-    border-radius: 16px;
-    font-size: 12px;
-    background: var(--surface);
-    border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line-2));
+    border-radius: var(--r-pill);
+    font-size: var(--t-s);
+    background: var(--surface-2);
+    border: 1px solid var(--line-2);
     box-shadow: var(--shadow);
   }
   .composer {
@@ -1031,8 +1033,8 @@
     max-height: 320px;
     overflow: auto;
     padding: 4px;
-    border-radius: 10px;
-    background: var(--surface);
+    border-radius: var(--r-m);
+    background: var(--surface-2);
     border: 1px solid var(--line-2);
     box-shadow: var(--shadow);
     display: flex;
@@ -1043,7 +1045,7 @@
     align-items: baseline;
     gap: 10px;
     padding: 5px 9px;
-    border-radius: 7px;
+    border-radius: var(--r-m);
     text-align: left;
     min-width: 0;
   }
@@ -1051,33 +1053,33 @@
     background: var(--surface-3);
   }
   .mn {
-    font-size: 12.5px;
-    color: var(--accent-fg);
+    font-size: var(--t-m);
+    color: var(--fg);
     flex: none;
     max-width: 100%;
   }
   .md2 {
-    font-size: 11.5px;
+    font-size: var(--t-s);
     color: var(--muted);
     min-width: 0;
     flex: 1;
   }
   .mh {
-    font-size: 10.5px;
+    font-size: var(--t-xs);
     padding: 4px 9px 2px;
   }
   .todos {
-    border-radius: 9px;
+    border-radius: var(--r-m);
     border: 1px solid var(--line-2);
-    background: var(--surface-2, var(--surface));
+    background: var(--surface-2);
     padding: 4px 8px;
-    font-size: 12px;
+    font-size: var(--t-s);
   }
   .tt {
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: var(--t-s);
     font-weight: 600;
   }
   .todos ul {
@@ -1113,18 +1115,17 @@
   }
   .sg {
     padding: 4px 11px;
-    border-radius: 14px;
-    font-size: 12px;
-    color: var(--accent-fg);
-    border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--line-2));
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    border-radius: var(--r-l);
+    font-size: var(--t-s);
+    background: var(--surface-2);
+    border: 1px solid var(--line-2);
     max-width: 100%;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .sg:hover {
-    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    background: var(--surface-3);
   }
   .fname {
     min-width: 0;
@@ -1134,49 +1135,15 @@
   .fname:hover {
     text-decoration: underline;
   }
-  .ctxw {
-    position: relative;
-    flex: none;
-  }
-  .ctx {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 11px;
-    color: var(--muted);
-    padding: 2px 4px;
-    border-radius: 6px;
-  }
-  .ctx:hover {
-    background: var(--surface-3);
-    color: var(--fg);
-  }
-  .ctxpop {
-    position: absolute;
-    bottom: calc(100% + 8px);
-    left: 0;
-    z-index: 20;
-    width: 260px;
-    padding: 9px 11px;
-    border-radius: 10px;
-    background: var(--surface);
-    border: 1px solid var(--line-2);
-    box-shadow: var(--shadow);
-    display: flex;
-    flex-direction: column;
-    gap: 3px;
-    font-size: 12px;
-  }
   .cr {
     display: flex;
     justify-content: space-between;
     gap: 10px;
     color: var(--fg-2);
   }
-  .orca-chat.dropping {
+  .yeacrew-chat.dropping {
     outline: 2px dashed var(--accent);
     outline-offset: -6px;
-    background: color-mix(in srgb, var(--accent) 6%, var(--term-bg));
   }
   .feed {
     flex: 1;
@@ -1185,12 +1152,12 @@
     padding: 16px 0 8px;
   }
   .col {
-    max-width: 860px;
+    max-width: 840px;
     margin: 0 auto;
     padding: 0 20px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 16px;
   }
   .center {
     text-align: center;
@@ -1201,14 +1168,13 @@
     color: var(--muted);
     max-width: 360px;
   }
-  .orca-card {
-    border-radius: 10px;
-    border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--line-2));
-    background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 9%, var(--surface)), var(--surface) 60%);
+  .yeacrew-card {
+    border-radius: var(--r-m);
+    background: var(--surface-2);
     padding: 7px 11px;
-    font-size: 12.5px;
+    font-size: var(--t-m);
   }
-  .orca-card summary {
+  .yeacrew-card summary {
     display: flex;
     align-items: center;
     gap: 7px;
@@ -1216,11 +1182,11 @@
     list-style: none;
     white-space: nowrap;
   }
-  .orca-card pre {
+  .yeacrew-card pre {
     margin: 8px 0 2px;
     white-space: pre-wrap;
     word-break: break-word;
-    font: 12px/1.5 var(--sans);
+    font: var(--t-s)/1.5 var(--sans);
     color: var(--fg-2);
     max-height: 320px;
     overflow: auto;
@@ -1234,10 +1200,9 @@
     gap: 6px;
   }
   .you .bubble {
-    padding: 8px 12px;
-    border-radius: 12px 12px 4px 12px;
-    background: color-mix(in srgb, var(--accent) 18%, var(--surface));
-    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+    padding: 11px 16px;
+    border-radius: var(--r-l);
+    background: var(--surface-2);
     white-space: pre-wrap;
     word-break: break-word;
     line-height: 1.5;
@@ -1254,33 +1219,28 @@
   .thumbs img {
     max-width: 180px;
     max-height: 120px;
-    border-radius: 8px;
+    border-radius: var(--r-m);
     border: 1px solid var(--line-2);
     object-fit: cover;
   }
   .meta {
-    font: 10.5px var(--mono);
+    font: var(--t-xs) var(--mono);
     color: var(--muted);
   }
   .ai {
     display: flex;
-    gap: 10px;
+    gap: 14px;
     min-width: 0;
   }
   .av {
-    width: 28px;
-    height: 28px;
+    width: 36px;
     flex: none;
-    border-radius: 8px;
-    display: grid;
-    place-items: center;
-    font: 700 10px var(--mono);
-    color: var(--accent-fg);
-    background: color-mix(in srgb, var(--accent) 16%, var(--surface));
-    border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
   }
-  .av.ghost {
-    visibility: hidden;
+  .nm {
+    font: var(--head-w) var(--t-l)/1.2 var(--head);
+  }
+  .ai:not(:has(.ai-body > :global(*))) {
+    display: none; /* a step with nothing to show */
   }
   .ai-body {
     flex: 1;
@@ -1291,7 +1251,7 @@
   }
   .md {
     line-height: 1.6;
-    font-size: 13.5px;
+    font-size: var(--t-m);
     word-break: break-word;
     min-width: 0;
   }
@@ -1305,9 +1265,8 @@
   .md :global(h2),
   .md :global(h3),
   .md :global(h4) {
-    margin: 10px 0 6px;
-    font-size: 14px;
-    color: var(--accent-fg);
+    margin: 14px 0 6px;
+    font-size: var(--t-l);
   }
   .md :global(ul),
   .md :global(ol) {
@@ -1315,16 +1274,15 @@
     padding-left: 22px;
   }
   .md :global(code) {
-    font: 12px var(--mono);
+    font: var(--t-s) var(--mono);
     background: var(--surface-3);
     padding: 1px 5px;
-    border-radius: 4px;
+    border-radius: var(--r-s);
   }
   .md :global(pre) {
     background: var(--surface);
-    border: 1px solid var(--line-2);
-    border-radius: 8px;
-    padding: 9px 11px;
+    border-radius: var(--r-m);
+    padding: 11px 14px;
     overflow: auto hidden;
   }
   .md :global(pre code) {
@@ -1333,7 +1291,7 @@
   }
   .md :global(table) {
     border-collapse: collapse;
-    font-size: 12.5px;
+    font-size: var(--t-m);
     margin: 6px 0;
     display: block;
     overflow-x: auto;
@@ -1359,13 +1317,12 @@
     height: 14px;
     margin-left: 2px;
     vertical-align: -2px;
-    background: var(--accent);
+    background: var(--muted);
     animation: blink 1s steps(1) infinite;
   }
   .tool {
-    border-radius: 9px;
-    border: 1px solid var(--line-2);
-    background: var(--surface);
+    border-radius: var(--r-m);
+    border: 1px solid var(--line);
     overflow: hidden;
     min-width: 0;
   }
@@ -1380,24 +1337,24 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    height: 32px;
-    padding: 0 10px;
+    min-height: 36px;
+    padding: 0 12px;
     text-align: left;
     color: var(--muted);
     min-width: 0;
   }
   .th:hover {
-    background: var(--surface-3);
+    background: var(--hover);
   }
   .tn {
-    font: 600 11.5px var(--mono);
+    font: 600 var(--t-s) var(--sans);
     flex: none;
   }
   .read .tn {
     color: var(--t-read);
   }
   .edit .tn {
-    color: var(--accent-fg);
+    color: var(--fg);
   }
   .bash .tn {
     color: var(--t-bash);
@@ -1407,11 +1364,11 @@
   }
   .ts {
     flex: 1;
-    font: 12px var(--mono);
+    font: var(--t-s) var(--mono);
     color: var(--fg-2);
   }
   .dc {
-    font: 11.5px var(--mono);
+    font: var(--t-s) var(--mono);
     flex: none;
   }
   .plus {
@@ -1421,7 +1378,7 @@
     color: var(--err);
   }
   .bad {
-    font-size: 11.5px;
+    font-size: var(--t-s);
     color: var(--err);
     flex: none;
   }
@@ -1432,10 +1389,10 @@
     border-radius: 50%;
     border: 2px solid var(--ok);
     border-right-color: transparent;
-    animation: spin 0.9s linear infinite;
+    animation: spin 1s steps(10) infinite;
   }
   .diff {
-    font: 12px/1.55 var(--mono);
+    font: var(--t-s)/1.55 var(--mono);
     padding: 6px 0;
     border-top: 1px solid var(--line);
     max-height: 340px;
@@ -1444,7 +1401,7 @@
   .diff.small {
     max-height: 200px;
     border: 1px solid var(--line);
-    border-radius: 8px;
+    border-radius: var(--r-m);
   }
   .dl {
     white-space: pre;
@@ -1466,18 +1423,18 @@
     margin: 0;
     padding: 8px 12px;
     border-top: 1px solid var(--line);
-    font: 11.5px/1.5 var(--mono);
+    font: var(--t-s)/1.5 var(--mono);
     white-space: pre-wrap;
     word-break: break-word;
     max-height: 300px;
     overflow: auto;
     color: var(--fg-2);
-    background: var(--term-bg);
+    background: var(--surface);
   }
   .note {
     margin: 0;
     text-align: center;
-    font-size: 12px;
+    font-size: var(--t-s);
     color: var(--muted);
     white-space: pre-wrap;
   }
@@ -1489,19 +1446,21 @@
     align-items: center;
     gap: 8px;
     color: var(--muted);
-    font-size: 12.5px;
-    padding-left: 38px;
+    font-size: var(--t-m);
+  }
+  .working .av {
+    margin-right: 6px;
   }
   .dots {
     display: inline-flex;
-    gap: 3px;
+    gap: 4px;
   }
   .dots i {
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: var(--ok);
-    animation: pulse 1.2s infinite ease-in-out;
+    background: var(--muted);
+    animation: pulse 1.2s infinite steps(3);
   }
   .dots i:nth-child(2) {
     animation-delay: 0.2s;
@@ -1513,31 +1472,30 @@
     display: flex;
     flex-direction: column;
     gap: 9px;
-    padding: 11px 13px;
-    border-radius: 12px;
-    border: 1px solid var(--warn);
-    background: color-mix(in srgb, var(--warn) 8%, var(--surface));
-    box-shadow: 0 0 20px color-mix(in srgb, var(--warn) 18%, transparent);
+    padding: 15px 17px;
+    border-radius: var(--r-l);
+    border: 1.5px solid var(--attn);
+    animation: rise 0.2s ease-out;
   }
   .ph {
     display: flex;
     align-items: center;
     gap: 8px;
     flex-wrap: wrap;
-    color: var(--warn);
+    color: var(--attn);
   }
   .ph b {
-    color: var(--fg);
+    font: var(--head-w) var(--t-l)/1.2 var(--head);
+    color: var(--attn);
   }
   .cmd {
     display: block;
     max-height: 200px;
     overflow: auto;
-    font: 12.5px var(--mono);
+    font: var(--t-m) var(--mono);
     padding: 7px 10px;
-    border-radius: 8px;
-    background: var(--term-bg);
-    border: 1px solid var(--line-2);
+    border-radius: var(--r-m);
+    background: var(--surface-2);
     white-space: pre-wrap;
     word-break: break-all;
   }
@@ -1545,15 +1503,23 @@
     max-height: 260px;
     overflow: auto;
     padding: 8px 10px;
-    border-radius: 8px;
-    background: var(--term-bg);
-    border: 1px solid var(--line-2);
+    border-radius: var(--r-m);
+    background: var(--surface-2);
   }
   .pa {
     display: flex;
     align-items: center;
     gap: 7px;
     flex-wrap: wrap;
+  }
+  .allow {
+    background: var(--attn);
+    border-color: var(--attn);
+    color: var(--on-attn);
+  }
+  .allow:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--attn) 88%, var(--fg));
+    color: var(--on-attn);
   }
   .q {
     display: flex;
@@ -1577,7 +1543,7 @@
     min-width: 120px;
   }
   .small {
-    font-size: 11.5px;
+    font-size: var(--t-s);
   }
   .ended {
     display: flex;
@@ -1585,21 +1551,24 @@
     justify-content: center;
     gap: 10px;
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: var(--t-m);
   }
   .composer {
     flex: none;
-    margin: 4px auto 12px;
-    width: min(860px, calc(100% - 24px));
+    margin: 4px auto 16px;
+    width: min(800px, calc(100% - 28px));
     box-sizing: border-box;
-    border-radius: 13px;
-    border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--line-2));
-    background: var(--surface);
-    box-shadow: 0 0 22px color-mix(in srgb, var(--accent) 12%, transparent);
-    padding: 8px 10px;
+    border-radius: var(--r-l);
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    transition: border-color 0.15s;
+    padding: 10px;
     display: flex;
     flex-direction: column;
     gap: 6px;
+  }
+  .composer:focus-within {
+    border-color: var(--muted);
   }
   .composer.off {
     opacity: 0.6;
@@ -1610,8 +1579,8 @@
     border: none;
     outline: none;
     background: transparent;
-    padding: 2px 2px;
-    font: 13.5px/1.5 var(--sans);
+    padding: 4px 8px;
+    font: var(--t-m)/1.5 var(--sans);
     min-height: 40px;
     max-height: 220px;
     overflow-y: auto;
@@ -1627,10 +1596,10 @@
     gap: 6px;
     max-width: 240px;
     padding: 3px 6px 3px 8px;
-    border-radius: 7px;
+    border-radius: var(--r-m);
     background: var(--surface-3);
     border: 1px solid var(--line-2);
-    font: 11.5px var(--mono);
+    font: var(--t-s) var(--mono);
   }
   .chip-f button {
     color: var(--muted);
@@ -1638,7 +1607,7 @@
     place-items: center;
   }
   .send {
-    margin-left: auto;
+    padding: 0 11px;
   }
   .bar {
     display: flex;
@@ -1647,32 +1616,6 @@
     min-width: 0;
     flex-wrap: wrap;
     row-gap: 5px;
-  }
-  .meter {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 11px;
-    color: var(--muted);
-    white-space: nowrap;
-  }
-  .mbar {
-    width: 60px;
-    height: 5px;
-    border-radius: 3px;
-    background: var(--line-2);
-    overflow: hidden;
-  }
-  .fill {
-    display: block;
-    height: 100%;
-    background: var(--accent);
-  }
-  .fill.warn {
-    background: var(--warn);
-  }
-  .fill.over {
-    background: var(--err);
   }
   .sr {
     position: absolute;
@@ -1710,9 +1653,6 @@
   }
   /* split panes */
   @container (max-width: 760px) {
-    .meter .mbar {
-      display: none;
-    }
     .col {
       padding: 0 14px;
     }
@@ -1723,10 +1663,7 @@
       padding: 0 10px;
       gap: 8px;
     }
-    .av,
-    .rate,
-    .meter .mbar,
-    .ctx svg {
+    .ai .av {
       display: none;
     }
     .bar {
@@ -1748,7 +1685,7 @@
       min-height: 22px;
     }
     .md {
-      font-size: 12.5px;
+      font-size: var(--t-m);
     }
   }
 </style>

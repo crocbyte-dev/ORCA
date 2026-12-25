@@ -3,21 +3,25 @@
   // archive, or delete (moved to the Trash).
   import { projectLook,
     app, goLibrary, openSession, linkOf, liveOf, suggestProject, chooseLink, archiveChat, deleteChat, chatToday,
-    ago, bytes,
+    ago, bytes, isEarlier, earlierOf,
   } from './state.svelte.js';
   import { fmtTokens } from './logic.js';
   import Icon from './Icon.svelte';
+  import { slide } from './motion.js';
 
   let query = $state('');
 
+  let vopen = $state({}); // chat id → its earlier versions are shown
   const items = $derived.by(() => {
     const q = query.trim().toLowerCase();
+    const match = (h) => h.title.toLowerCase().includes(q) || (h.cwd ?? '').toLowerCase().includes(q) || h.id.startsWith(q);
     return app.history.filter((h) => {
       const archived = app.archived.has(h.id);
       if (app.libFilter === 'archived' ? !archived : archived) return false;
+      if (!archived && isEarlier(h.id)) return false; // listed under its newest version
       if (app.libFilter === 'unlinked' && linkOf(h.id)) return false;
       if (!q) return true;
-      return h.title.toLowerCase().includes(q) || (h.cwd ?? '').toLowerCase().includes(q) || h.id.startsWith(q);
+      return match(h) || earlierOf(h.id).some(match);
     });
   });
   const heading = { all: 'All sessions', unlinked: 'Unlinked sessions', archived: 'Archived sessions' };
@@ -39,7 +43,7 @@
       <h1>{heading[app.libFilter]}</h1>
       <p class="muted">{blurb[app.libFilter]}</p>
     </div>
-    <div class="seg" role="group" aria-label="Show">
+    <div class="seg" use:slide role="group" aria-label="Show">
       <button class:on={app.libFilter === 'all'} onclick={() => goLibrary('all')}>All</button>
       <button class:on={app.libFilter === 'unlinked'} onclick={() => goLibrary('unlinked')}>Unlinked</button>
       <button class:on={app.libFilter === 'archived'} onclick={() => goLibrary('archived')}>Archived</button>
@@ -51,18 +55,18 @@
   </header>
 
   <div class="list" role="list">
-    {#each items as h (h.id)}
+    {#snippet row(h, old = false)}
       {@const link = linkOf(h.id)}
       {@const live = liveOf(h.id)}
       {@const hint = !link ? suggestProject(h) : null}
       {@const tok = chatToday(h.id)}
-      <div class="row" role="listitem" data-ctx="chat:{h.id}" draggable="true" ondragstart={(e) => dragStart(e, h)}>
+      <div class="row" class:old role="listitem" data-ctx="chat:{h.id}" draggable="true" ondragstart={(e) => dragStart(e, h)}>
         <button class="main" onclick={() => openSession(h.id, h.cwd ?? link?.project.root)} title="Open this session">
           <span class="dot" class:waiting={live && live.status !== 'busy'} class:working={live?.status === 'busy'}></span>
           <span class="txt">
             <span class="t ellipsis" class:dim={h.titleSource === 'none'}>{h.title}</span>
             <span class="sub ellipsis">
-              {ago(h.mtime)} · {h.prompts} prompts · {bytes(h.size)}{#if tok} · {fmtTokens(tok)} tokens today{/if}{#if h.cwd} · {h.cwd.replace(/^\/home\/[^/]+/, '~')}{/if}
+              {ago(h.lastAt)} · {h.prompts} prompts · {bytes(h.size)}{#if tok}{' · '}{fmtTokens(tok)} tokens today{/if}{#if h.cwd}{' · '}{h.cwd.replace(/^\/home\/[^/]+/, '~')}{/if}
             </span>
           </span>
         </button>
@@ -83,7 +87,17 @@
           <button class="icon sm del" title="Delete (moves its files to the Trash)" aria-label="Delete" onclick={() => deleteChat(h.id)}><Icon name="trash" size={14} /></button>
         </div>
       </div>
-    {/each}
+      {#if !old && app.libFilter !== 'archived'}
+        {@const before = earlierOf(h.id).filter((b) => !app.archived.has(b.id))}
+        {#if before.length}
+          <button class="vers" aria-expanded={!!vopen[h.id]} title="You edited a sent message here. The chat went on in a new copy; these are the ones before it." onclick={() => (vopen = { ...vopen, [h.id]: !vopen[h.id] })}>
+            <Icon name={vopen[h.id] ? 'down' : 'right'} size={11} stroke={2} />{before.length} earlier version{before.length === 1 ? '' : 's'}
+          </button>
+          {#if vopen[h.id]}{#each before as b (b.id)}{@render row(b, true)}{/each}{/if}
+        {/if}
+      {/if}
+    {/snippet}
+    {#each items as h (h.id)}{@render row(h)}{/each}
     {#if !app.scanning && !items.length}
       <p class="empty pad">{query ? 'Nothing matches.' : 'Nothing here.'}</p>
     {/if}
@@ -92,6 +106,20 @@
 </section>
 
 <style>
+  .vers {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 10px 6px 34px;
+    font-size: var(--t-s);
+    color: var(--muted);
+  }
+  .vers:hover {
+    color: var(--fg);
+  }
+  .row.old {
+    margin-left: 28px;
+  }
   .lib {
     height: 100%;
     display: flex;
@@ -114,7 +142,7 @@
   }
   h1 {
     margin: 0;
-    font-size: 20px;
+    font-size: var(--t-xl);
     font-weight: 650;
     letter-spacing: -0.01em;
   }
@@ -127,7 +155,7 @@
     gap: 6px;
     width: 260px;
     padding: 0 10px;
-    border-radius: 8px;
+    border-radius: var(--r-m);
     border: 1px solid var(--line-2);
     background: var(--surface-2);
     color: var(--muted);
@@ -153,7 +181,7 @@
     align-items: center;
     gap: 10px;
     padding: 6px 8px;
-    border-radius: 10px;
+    border-radius: var(--r-m);
     border: 1px solid transparent;
     min-width: 0;
   }
@@ -183,7 +211,7 @@
     font-style: italic;
   }
   .sub {
-    font-size: 11.5px;
+    font-size: var(--t-s);
     color: var(--muted);
   }
   .tags {
@@ -197,8 +225,8 @@
     align-items: center;
     gap: 6px;
     padding: 3px 9px;
-    border-radius: 7px;
-    font-size: 12px;
+    border-radius: var(--r-m);
+    font-size: var(--t-s);
     color: var(--fg-2);
     background: color-mix(in srgb, var(--accent) 12%, transparent);
     border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);

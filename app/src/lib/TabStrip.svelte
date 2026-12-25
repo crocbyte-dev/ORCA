@@ -3,6 +3,7 @@
   // pane when split), drag = reorder, or drag onto the work area to split it. Layout buttons on the right.
   import { app, openNewChat, activateTab, showInSplit, confirmCloseTab, currentTab, liveOf, isAsking, linkOf, setLayout, sessionTitle, dropDragged, sessionLook } from './state.svelte.js';
   import Icon from './Icon.svelte';
+  import { slide } from './motion.js';
 
   let strip = $state(null);
   let canLeft = $state(false);
@@ -105,16 +106,16 @@
     show(t);
   }
   const LAYOUT_BTNS = [
-    ['one', 'One session', 'M3 3h18v18H3z'],
-    ['cols', 'Two side by side', 'M3 3h18v18H3zM12 3v18'],
-    ['rows', 'Two stacked', 'M3 3h18v18H3zM3 12h18'],
-    ['grid', 'Four (2×2)', 'M3 3h18v18H3zM12 3v18M3 12h18'],
+    ['one', 'One session', 'lay-1'],
+    ['cols', 'Two side by side', 'lay-2'],
+    ['rows', 'Two stacked', 'lay-rows'],
+    ['grid', 'Four (2×2)', 'lay-4'],
   ];
   const layoutNow = $derived(app.page === 'split' ? app.split.layout : 'one');
 </script>
 
 <div class="tabstrip" role="tablist" aria-label="Open sessions">
-  {#if canLeft}<button class="nav" aria-label="Scroll tabs left" onclick={() => scrollBy(-1)}>‹</button>{/if}
+  {#if canLeft}<button class="nav" aria-label="Scroll tabs left" onclick={() => scrollBy(-1)}><Icon name="left" size={14} /></button>{/if}
   <div class="strip" bind:this={strip} onscroll={measure}>
     {#each app.tabs as t (t.termId)}
       {@const p = parts(t)}
@@ -142,40 +143,36 @@
         </button>
         <button class="x" aria-label="Close {t.title}" title="Close (stops the session; the conversation is kept)" onclick={() => confirmCloseTab(t)}><Icon name="close" size={10} stroke={2} /></button>
       </div>
-    {:else}
-      <span class="none">Open sessions from any project show here as tabs — drag one onto the work area to split it.</span>
     {/each}
   </div>
-  {#if canRight}<button class="nav" aria-label="Scroll tabs right" onclick={() => scrollBy(1)}>›</button>{/if}
+  {#if canRight}<button class="nav" aria-label="Scroll tabs right" onclick={() => scrollBy(1)}><Icon name="right" size={14} /></button>{/if}
   <button class="nav add" title="New chat — any folder, no project (Ctrl+Shift+N)" aria-label="New chat" onclick={() => openNewChat()}><Icon name="plus" size={13} /></button>
   {#if ghost}
     <div class="ghost" style="left: {ghost.x + 12}px; top: {ghost.y + 10}px">{ghost.title}<span class="muted">{app.dropTarget?.startsWith('zone:') ? ` → split ${app.dropTarget.slice(5)}` : app.dropTarget?.startsWith('pane:') ? ' → this pane' : ''}</span></div>
   {/if}
-  <div class="layouts" role="group" aria-label="Layout">
-    {#each LAYOUT_BTNS as [l, name, d] (l)}
-      <button class="lb" class:on={layoutNow === l} title={name} aria-label={name} aria-pressed={layoutNow === l} disabled={!app.tabs.length && l !== 'one'} onclick={() => setLayout(l)}>
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d={d} /></svg>
-      </button>
+  {#if app.tabs.length > 1 || layoutNow !== 'one'}<div class="seg quiet layouts" use:slide role="group" aria-label="Split the view">
+    {#each LAYOUT_BTNS as [l, name, icon] (l)}
+      <button class:on={layoutNow === l} title={name} aria-label={name} aria-pressed={layoutNow === l} onclick={() => setLayout(l)}><Icon name={icon} size={16} stroke={1.8} /></button>
     {/each}
-  </div>
+  </div>{/if}
 </div>
 
 <style>
   .tabstrip {
-    grid-column: 1 / -1;
+    flex: none;
     display: flex;
-    align-items: stretch;
-    height: 34px;
-    background: var(--surface-2, var(--surface));
+    align-items: center;
+    gap: 4px;
+    height: 48px;
+    padding: 0 8px;
     border-bottom: 1px solid var(--line);
     min-width: 0;
   }
   .strip {
-    flex: 1;
+    flex: 0 1 auto;
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     gap: 2px;
-    padding: 0 6px;
     overflow-x: auto;
     scrollbar-width: none;
     min-width: 0;
@@ -184,21 +181,17 @@
     display: none;
   }
   .nav {
-    width: 24px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
     flex: none;
-    font-size: 16px;
     color: var(--muted);
   }
   .nav:hover {
     color: var(--fg);
-    background: var(--surface-3);
-  }
-  .none {
-    align-self: center;
-    font-size: 11.5px;
-    color: var(--muted);
-    white-space: nowrap;
-    padding-left: 6px;
+    background: var(--hover);
   }
   .tab {
     position: relative;
@@ -206,40 +199,39 @@
     align-items: center;
     flex: 0 0 auto;
     max-width: 230px;
-    min-width: 110px;
-    height: 29px;
-    border-radius: 8px 8px 0 0;
-    border: 1px solid transparent;
-    border-bottom: none;
+    min-width: 96px;
+    height: 34px;
+    border-radius: var(--r-m);
     color: var(--muted);
     cursor: grab;
     user-select: none;
     touch-action: none;
+    transition: background-color 0.15s, color 0.15s;
   }
-  .tab::before {
+  /* the chosen tab: a line in its project's colour */
+  .tab::after {
     content: '';
     position: absolute;
-    left: 8px;
-    right: 8px;
-    top: 0;
-    height: 2px;
-    border-radius: 2px;
+    left: 12px;
+    right: 12px;
+    bottom: 0;
+    height: 3px;
+    border-radius: 3px;
     background: var(--tab-accent);
-    opacity: 0.55;
+    transform: scaleX(0);
+    transition: transform 0.25s cubic-bezier(0.3, 1.2, 0.5, 1);
   }
   .tab:hover {
-    background: var(--surface-3);
+    background: var(--hover);
     color: var(--fg-2);
   }
   .tab.on {
-    background: var(--term-bg);
-    border-color: var(--line-2);
+    background: var(--surface-2);
     color: var(--fg);
   }
-  .tab.on::before,
-  .tab.shown::before {
-    opacity: 1;
-    box-shadow: 0 0 8px var(--tab-accent);
+  .tab.on::after,
+  .tab.shown::after {
+    transform: scaleX(1);
   }
   .tab.shown:not(.on) {
     color: var(--fg-2);
@@ -258,26 +250,25 @@
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     height: 100%;
-    padding: 0 2px 0 10px;
+    padding: 0 2px 0 12px;
     text-align: left;
     cursor: inherit;
   }
   .role {
-    font-size: 12px;
-    font-weight: 600;
+    font-weight: 550;
     min-width: 0;
     flex: 0 1 auto;
   }
   .proj {
-    font-size: 11px;
+    font-size: var(--t-xs);
     color: var(--muted);
     min-width: 0;
     flex: 0 2 auto;
   }
   .term {
-    font-size: 9.5px;
+    font-size: var(--t-xs);
     color: var(--muted);
     flex: none;
   }
@@ -297,15 +288,14 @@
   .dot.busy {
     background: var(--ok);
     opacity: 1;
-    animation: pulse 1.4s infinite ease-in-out;
+    animation: pulse 1.4s infinite steps(3);
   }
   .dot.waiting {
     background: var(--warn);
     opacity: 1;
-    box-shadow: 0 0 6px var(--warn);
   }
   .dot.replied {
-    background: var(--accent);
+    background: var(--attn);
     opacity: 1;
   }
   .x {
@@ -314,7 +304,7 @@
     width: 18px;
     height: 18px;
     margin: 0 5px 0 2px;
-    border-radius: 5px;
+    border-radius: var(--r-s);
     color: var(--muted);
     flex: none;
     opacity: 0;
@@ -325,7 +315,7 @@
     opacity: 1;
   }
   .x:hover {
-    background: var(--line-2);
+    background: var(--hover);
     color: var(--fg);
   }
   .ghost {
@@ -333,42 +323,19 @@
     z-index: 90;
     pointer-events: none;
     padding: 4px 10px;
-    border-radius: 8px;
-    font-size: 12px;
-    background: var(--surface);
+    border-radius: var(--r-m);
+    font-size: var(--t-s);
+    background: var(--surface-2);
     border: 1px solid var(--accent);
     box-shadow: var(--shadow);
     white-space: nowrap;
   }
-  .nav.add {
-    color: var(--accent-fg);
-  }
   .layouts {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    padding: 0 8px;
-    border-left: 1px solid var(--line);
+    margin-left: auto;
     flex: none;
   }
-  .lb {
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: 24px;
-    border-radius: 6px;
-    color: var(--muted);
-  }
-  .lb:hover:not(:disabled) {
-    color: var(--fg);
-    background: var(--surface-3);
-  }
-  .lb.on {
-    color: var(--accent-fg);
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
-  }
-  .lb:disabled {
-    opacity: 0.35;
+  .layouts button {
+    padding: 2px 7px;
   }
   @keyframes pulse {
     50% {

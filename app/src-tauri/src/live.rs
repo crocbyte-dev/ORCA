@@ -2,7 +2,7 @@
 //!
 //! Claude Code writes `~/.claude/sessions/<pid>.json` for each running session
 //! (pid, sessionId, cwd, procStart). We read those and confirm the pid is still the
-//! same process via /proc/<pid>/stat field 22 (start time), so a stale file or a
+//! same process by its start time (/proc/<pid>/stat field 22, or GetProcessTimes on Windows), so a stale file or a
 //! recycled pid is never reported as live. Runs as the normal user; no root needed.
 //! The sibling `*.key` files hold peer tokens and are never read.
 
@@ -36,6 +36,7 @@ pub struct Live {
     name: Option<String>,
 }
 
+#[cfg(not(windows))]
 /// Field 22 of /proc/<pid>/stat. The comm field (2) can contain spaces, so split after ')'.
 fn proc_start(pid: u32) -> Option<String> {
     let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
@@ -44,10 +45,31 @@ fn proc_start(pid: u32) -> Option<String> {
     after.split_whitespace().nth(19).map(str::to_owned)
 }
 
+/// Windows: the process's creation time (FILETIME), which is what Claude Code writes as procStart there.
+#[cfg(windows)]
+fn proc_start(pid: u32) -> Option<String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, FILETIME};
+    use windows_sys::Win32::System::Threading::{GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+    const STILL_ACTIVE: u32 = 259;
+    unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if h.is_null() {
+            return None;
+        }
+        let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+        let (mut born, mut exit, mut kernel, mut user) = (zero, zero, zero, zero);
+        let mut code = 0;
+        // an ended process stays openable while someone holds a handle to it
+        let ok = GetProcessTimes(h, &mut born, &mut exit, &mut kernel, &mut user) != 0 && GetExitCodeProcess(h, &mut code) != 0;
+        CloseHandle(h);
+        (ok && code == STILL_ACTIVE).then(|| ((u64::from(born.dwHighDateTime) << 32) | u64::from(born.dwLowDateTime)).to_string())
+    }
+}
+
 #[tauri::command]
 pub fn list_live() -> Vec<Live> {
-    match dirs::home_dir() {
-        Some(h) => list_live_in(&h.join(".claude/sessions")),
+    match crate::chats::claude_dir() {
+        Some(c) => list_live_in(&c.join("sessions")),
         None => vec![],
     }
 }

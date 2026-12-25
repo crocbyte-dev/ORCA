@@ -2,21 +2,31 @@
   // The app's right-click menu. One listener for the whole window: menus.js decides what the click was on
   // (a chat, tab, project, role, text…). The web view's own menu (Back / Reload) never shows.
   import { onMount } from 'svelte';
-  import { menuFor } from './menus.js';
+  import { menuFor, rowOf } from './menus.js';
   import MenuList from './MenuList.svelte';
 
   let menu = $state.raw(null); // { build, at, seq, key }
   let seq = 0;
   let from = null; // what had the keyboard focus
 
+  // the row the menu belongs to stays marked: the layer behind the menu takes its hover away
+  let marked = null;
+  function mark(el) {
+    marked?.removeAttribute('data-menu-open');
+    marked = el;
+    marked?.setAttribute('data-menu-open', '');
+  }
+
   const inMenu = (t) => !!t.closest?.('.ctx-back, .menu[role="menu"]');
   function show(target, x, y, key = false) {
     const build = menuFor(target);
     if (!menu) from = document.activeElement;
     menu = build ? { build, at: { x, y }, seq: ++seq, key } : null;
+    mark(build ? rowOf(target) : null);
   }
   function close() {
     menu = null;
+    mark(null);
     from?.focus?.({ preventScroll: true });
     from = null;
   }

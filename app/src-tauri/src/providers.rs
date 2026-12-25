@@ -2,8 +2,8 @@
 //! OpenRouter, a LiteLLM proxy, or any server that speaks the Anthropic Messages API.
 //!
 //! Claude Code itself does the work: a provider is just a set of environment variables for its process
-//! (ANTHROPIC_BASE_URL, the key, the model names). Everything else in ORCA (chat, tools, permissions, roles,
-//! teams) is unchanged. Presets live in `providers.json` next to ORCA's other settings, readable by you only
+//! (ANTHROPIC_BASE_URL, the key, the model names). Everything else in Yeacrew (chat, tools, permissions, roles,
+//! teams) is unchanged. Presets live in `providers.json` next to Yeacrew's other settings, readable by you only
 //! (mode 0600 on Linux / macOS). A key can also be kept out of the file entirely: name an environment variable
 //! instead (`apiKeyEnv`). Keys are never sent back to the interface.
 
@@ -24,7 +24,7 @@ pub struct Provider {
     pub api_key: String,
     /// name of an environment variable that holds the key (nothing secret is stored)
     pub api_key_env: String,
-    /// model names offered in ORCA's pickers
+    /// model names offered in Yeacrew's pickers
     pub models: Vec<String>,
     /// the model a session starts with (and the "fast" helper model)
     pub default_model: String,
@@ -92,7 +92,7 @@ fn local_token(kind: &str) -> String {
     match kind {
         "ollama" => "ollama".into(),
         "lmstudio" => "lm-studio".into(),
-        _ => "orca-local".into(),
+        _ => "yeacrew-local".into(),
     }
 }
 
@@ -285,9 +285,9 @@ mod tests {
         a.api_key = "sk-or-123".into();
         assert_eq!(a.env().into_iter().find(|(k, _)| k == "ANTHROPIC_AUTH_TOKEN").unwrap().1, "sk-or-123");
         let mut b = p("openrouter");
-        b.api_key_env = "ORCA_TEST_KEY_THAT_IS_NOT_SET".into();
+        b.api_key_env = "YEACREW_TEST_KEY_THAT_IS_NOT_SET".into();
         assert!(!b.view().has_key);
-        assert_eq!(b.env().into_iter().find(|(k, _)| k == "ANTHROPIC_AUTH_TOKEN").unwrap().1, "orca-local");
+        assert_eq!(b.env().into_iter().find(|(k, _)| k == "ANTHROPIC_AUTH_TOKEN").unwrap().1, "yeacrew-local");
     }
 
     #[test]

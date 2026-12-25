@@ -163,6 +163,21 @@ pub(crate) fn find_project(id: &str) -> Result<ProjectMeta, String> {
         .ok_or_else(|| format!("unknown project {id}"))
 }
 
+/// (project id, role id) of a chat: the role it is linked to, else the project its folder is in.
+pub(crate) fn place_of(session: Option<&str>, cwd: &str) -> (Option<String>, Option<String>) {
+    let projects = load_registry().map(|r| r.projects).unwrap_or_default();
+    if let Some(sid) = session {
+        for p in &projects {
+            if let Some(n) = load_nodes(&p.root).unwrap_or_default().iter().find(|n| n.sessions.iter().any(|s| s.id == sid)) {
+                return (Some(p.id.clone()), Some(n.id.clone()));
+            }
+        }
+    }
+    // the deepest folder wins when one project is inside another
+    let best = projects.iter().filter(|p| Path::new(cwd).starts_with(&p.root)).max_by_key(|p| p.root.len());
+    (best.map(|p| p.id.clone()), None)
+}
+
 pub(crate) fn nodes_dir(root: &str) -> PathBuf {
     Path::new(root).join(".sandbox/nodes")
 }
@@ -180,7 +195,13 @@ pub(crate) fn load_nodes(root: &str) -> Result<Vec<Node>, String> {
     for e in std::fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))?.flatten() {
         let p = e.path().join("node.json");
         if p.exists() {
-            nodes.push(read_json::<Node>(&p)?);
+            let mut n = read_json::<Node>(&p)?;
+            // folders saved on the other system (dual boot) -> their name here
+            n.launch_cwd = crate::paths::localize_in_project(&n.launch_cwd, root);
+            for s in &mut n.sessions {
+                s.cwd = crate::paths::localize_in_project(&s.cwd, root);
+            }
+            nodes.push(n);
         }
     }
     nodes.sort_by(|a, b| a.created.cmp(&b.created).then_with(|| a.id.cmp(&b.id)));
@@ -259,7 +280,9 @@ pub fn list_projects() -> Result<Vec<ProjectView>, String> {
 
 #[tauri::command]
 pub fn add_project(root: String, name: Option<String>) -> Result<ProjectMeta, String> {
-    let root = root.trim_end_matches('/').to_owned();
+    let trimmed = root.trim_end_matches(if cfg!(windows) { &['/', '\\'][..] } else { &['/'][..] });
+    // "E:" alone is not the drive's top folder on Windows: keep "E:\"
+    let root = if trimmed.ends_with(':') { root.clone() } else { trimmed.to_owned() };
     if !Path::new(&root).is_dir() {
         return Err(format!("not a folder: {root}"));
     }
@@ -677,6 +700,13 @@ pub struct Settings {
     /// full path to the `claude` program; None = find it automatically
     #[serde(default)]
     pub(crate) claude_path: Option<String>,
+    /// folder both systems keep their chats in (see share.rs); None = off
+    #[serde(default)]
+    pub(crate) share_dir: Option<String>,
+}
+
+pub(crate) fn save_share_dir(dir: Option<String>) -> Result<(), String> {
+    write_json(&settings_path()?, &Settings { share_dir: dir, ..load_settings() })
 }
 
 fn settings_path() -> Result<PathBuf, String> {
@@ -700,7 +730,7 @@ pub fn set_settings(settings: Settings) -> Result<(), String> {
             return Err(format!("not a program file: {p}"));
         }
     }
-    let clean = Settings { claude_path: settings.claude_path.filter(|p| !p.trim().is_empty()) };
+    let clean = Settings { claude_path: settings.claude_path.filter(|p| !p.trim().is_empty()), ..load_settings() };
     write_json(&settings_path()?, &clean)
 }
 

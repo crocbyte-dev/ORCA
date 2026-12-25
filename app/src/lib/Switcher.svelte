@@ -3,7 +3,7 @@
   import { untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import {
-    app, openProject, selectRole, openSession, linkOf, liveOf, historyOf, sessionTitle, ago, toast,
+    app, openProject, selectRole, openSession, linkOf, liveOf, historyOf, sessionTitle, ago, toast, isEarlier,
   } from './state.svelte.js';
   import { rankItems, SHORTCUTS } from './logic.js';
 
@@ -44,11 +44,11 @@
         out.push({ key: `n:${p.id}/${n.id}`, kind: 'node', label: n.label, sub: `role in ${p.name} · ${n.sessions.length} session${n.sessions.length === 1 ? '' : 's'}`, text: `${n.label} ${p.name}`, project: p, node: n });
     }
     for (const h of app.history) {
-      if (openIds.has(h.id)) continue;
+      if (openIds.has(h.id) || isEarlier(h.id)) continue;
       const l = linkOf(h.id);
       out.push({
         key: `c:${h.id}`, kind: 'chat', sessionId: h.id, cwd: h.cwd ?? l?.project.root,
-        label: h.title, sub: `${l ? `${l.project.name} · ${l.node.label}` : 'unlinked'} · ${ago(h.mtime)}`,
+        label: h.title, sub: `${l ? `${l.project.name} · ${l.node.label}` : 'unlinked'} · ${ago(h.lastAt)}`,
         text: `${h.title} ${l ? `${l.project.name} ${l.node.label}` : ''}`,
       });
     }
@@ -217,7 +217,7 @@
     flex-direction: column;
     background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: var(--r-m);
     box-shadow: 0 16px 48px rgb(0 0 0 / 0.45);
     overflow: hidden;
   }
@@ -229,7 +229,7 @@
   }
   .modes button {
     padding: 4px 10px;
-    border-radius: 6px;
+    border-radius: var(--r-s);
     color: var(--muted);
   }
   .modes button.on {
@@ -239,12 +239,12 @@
   }
   .hint {
     margin-left: auto;
-    font-size: 11px;
+    font-size: var(--t-xs);
     color: var(--muted);
   }
   input {
     margin: 8px 10px;
-    font-size: 15px;
+    font-size: var(--t-l);
     padding: 8px 10px;
   }
   .body {
@@ -263,7 +263,7 @@
     display: flex;
     gap: 8px;
     padding: 6px 8px;
-    border-radius: 6px;
+    border-radius: var(--r-s);
     cursor: pointer;
   }
   .item.sel {
@@ -290,11 +290,11 @@
     white-space: nowrap;
   }
   .sub {
-    font-size: 11px;
+    font-size: var(--t-xs);
     color: var(--muted);
   }
   .snip {
-    font-size: 11.5px;
+    font-size: var(--t-s);
     color: var(--muted);
     margin-top: 2px;
     overflow: hidden;
@@ -312,7 +312,7 @@
     padding: 8px 10px;
     overflow-y: auto;
     max-height: 60vh;
-    font-size: 12px;
+    font-size: var(--t-s);
   }
   .pm {
     margin-bottom: 6px;
@@ -326,7 +326,7 @@
   .pm.tool {
     color: var(--muted);
     font-family: monospace;
-    font-size: 11px;
+    font-size: var(--t-xs);
   }
   .pm.user {
     font-weight: 600;
@@ -336,10 +336,10 @@
     color: var(--muted);
   }
   kbd {
-    font: 11px monospace;
+    font: var(--t-xs) monospace;
     color: var(--fg);
     border: 1px solid var(--line);
-    border-radius: 4px;
+    border-radius: var(--r-s);
     padding: 1px 4px;
   }
   .muted {

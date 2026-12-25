@@ -3,12 +3,14 @@
   import {
     app, currentProject, currentRole, focusedTab, roleTab, visibleSessions, sessionTitle, openSession, newChatInNode,
     openNode, closeTab, restartTab, termSlot, roleStatus, linksOf, deliverToNode, nodeBudget, nodeAgentUsage,
-    overrideToday, openNewChat, linkOf, chooseLink, historyOf, liveOf, setMode, ago, sessionBudget, teamMemberIds, pickAndAttach, confirmCloseTab,
+    overrideToday, linkOf, chooseLink, historyOf, liveOf, ago, sessionBudget, teamMemberIds, pickAndAttach, confirmCloseTab,
     projectLook, roleLook, sessionLook,
   } from './state.svelte.js';
   import { fmtTokens, shortModel, STATUS_LABEL, isTeam, memberOf } from './logic.js';
   import Icon from './Icon.svelte';
+  import Face from './Face.svelte';
   import ViewSwitch from './ViewSwitch.svelte';
+  import PhoneFollow from './PhoneFollow.svelte';
 
   const project = $derived(app.page === 'project' ? currentProject() : null);
   const node = $derived(project ? currentRole() : null);
@@ -42,6 +44,11 @@
   const unlinked = $derived(app.page === 'session' && shown ? historyOf(shown.sessionId) : null);
 
   const look = $derived(shown ? sessionLook(shown.sessionId) : node ? roleLook(project, node) : projectLook(project));
+  /** "⋯": the same menu as a right-click on this bar */
+  function menuHere(e) {
+    const b = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left, clientY: b.bottom + 4 }));
+  }
   const tabOf = (sid) => app.tabs.find((t) => t.sessionId === sid);
 </script>
 
@@ -55,9 +62,8 @@
   {:else}
     <header class="bar" data-ctx={shown ? `tab:${shown.termId}` : node ? `role:${project.id}/${node.id}` : null}>
       {#if node}
-        <span class="stripe"></span>
-        <span class="title" title={node.label}>{node.label}</span>
-        <span class="pill {status}">{STATUS_LABEL[status]}</span>
+        <Face label={node.label} id={node.id} {status} size={40} />
+        <span class="who"><span class="title" title={node.label}>{node.label}</span><span class="st {status}">{STATUS_LABEL[status]}</span></span>
         <div class="tabs" role="tablist" aria-label="{node.label} sessions">
           {#each sessions as s (s.id)}
             {@const t = tabOf(s.id)}
@@ -75,20 +81,18 @@
         </div>
         <button class="icon sm" title="New session in {node.label}" aria-label="New session" onclick={() => newChatInNode(project, node)}><Icon name="plus" size={14} /></button>
         <span class="spacer"></span>
-        {#if shown?.started && !shown.exited && shown.view !== 'chat'}<button class="btn small ghost" title="Attach files to this session (or paste / drop them on it)" onclick={() => pickAndAttach(shown)}><Icon name="clip" size={14} /> Attach</button>{/if}
-        {#if shown}<ViewSwitch tab={shown} />{/if}
-        <button class="btn small ghost" onclick={() => openNewChat(shown?.cwd ?? null, { projectId: project.id })} title="New chat — in a new tab or beside this one (Ctrl+Shift+N)"><Icon name="plus" size={14} /> New chat</button>
-        <button class="btn small ghost" onclick={() => setMode('board')}><Icon name="board" size={14} /> Board</button>
+        {#if shown?.started && !shown.exited && shown.view !== 'chat'}<button class="btn small ghost" title="Attach files to this session (or paste / drop them on it)" onclick={() => pickAndAttach(shown)}><Icon name="plus" size={15} /> Files</button>{/if}
+        {#if shown}<PhoneFollow tab={shown} /><ViewSwitch tab={shown} />{/if}
+        <button class="icon" title="More" aria-label="More for this chat" onclick={menuHere}><Icon name="more" size={18} /></button>
       {:else if shown}
-        <span class="stripe"></span>
+        <Face size={36} status={shown.started && !shown.exited ? (liveOf(shown.sessionId)?.status ?? 'idle') : 'off'} />
         <span class="title plain ellipsis">{sessionTitle(shown.sessionId)}</span>
-        <span class="pill off">unlinked</span>
         <span class="spacer"></span>
-        {#if shown.started && !shown.exited && shown.view !== 'chat'}<button class="btn small ghost" title="Attach files (or paste / drop them on the session)" onclick={() => pickAndAttach(shown)}><Icon name="clip" size={14} /> Attach</button>{/if}
+        {#if shown.started && !shown.exited && shown.view !== 'chat'}<button class="btn small ghost" title="Attach files (or paste / drop them on the session)" onclick={() => pickAndAttach(shown)}><Icon name="plus" size={15} /> Files</button>{/if}
+        <PhoneFollow tab={shown} />
         <ViewSwitch tab={shown} />
-        <button class="btn small ghost" onclick={() => openNewChat(shown.cwd)} title="New chat — in a new tab or beside this one (Ctrl+Shift+N)"><Icon name="plus" size={14} /> New chat</button>
         {#if unlinked}<button class="btn small" onclick={() => chooseLink(unlinked)}><Icon name="link" size={14} /> Link to a role…</button>{/if}
-        {#if shown.started && !shown.exited}<button class="btn small ghost" onclick={() => confirmCloseTab(shown)} title="Stop this session"><Icon name="stop" size={12} /> Stop</button>{/if}
+        <button class="icon" title="More" aria-label="More for this chat" onclick={menuHere}><Icon name="more" size={18} /></button>
       {/if}
     </header>
 
@@ -126,7 +130,7 @@
             <button class="btn primary" onclick={() => openNode(project, node)}><Icon name="play" size={14} /> Start team</button>
           {:else if sessions.length}
             <h2>{sessionTitle(sessions[0].id)}</h2>
-            <p>Not running · last active {historyOf(sessions[0].id) ? ago(historyOf(sessions[0].id).mtime) : 'never'}{liveOf(sessions[0].id) ? ' · open in another terminal' : ''}</p>
+            <p>Not running · last active {historyOf(sessions[0].id) ? ago(historyOf(sessions[0].id).lastAt) : 'never'}{liveOf(sessions[0].id) ? ' · open in another terminal' : ''}</p>
             <button class="btn primary" onclick={() => openNode(project, node)}><Icon name="play" size={14} /> Resume session</button>
           {:else}
             <h2>{node.label} has no sessions yet</h2>
@@ -142,12 +146,12 @@
         <button class="u" onclick={() => { app.inspector = true; app.inspectorTab = 'tokens'; }} title="Tokens and budget">
           <span class="cap">today</span>
           <span class="meter"><span class="fill {bud.level}" style="width: {Math.min(100, bud.pct * 100)}%"></span></span>
-          <span class="mono">{fmtTokens(bud.used)}{#if bud.limit} / {fmtTokens(bud.limit)}{/if}</span>
+          <span>{fmtTokens(bud.used)}{#if bud.limit} / {fmtTokens(bud.limit)}{/if}</span>
         </button>
-        <span class="mono muted">{node.model ? shortModel(node.model) : 'default model'}</span>
-        {#each agents.slice(0, 3) as a (a.agent)}<span class="mono muted">{a.agent} · {shortModel(a.model)}</span>{/each}
+        <span class="muted">{node.model ? shortModel(node.model) : 'default model'}</span>
+        {#each agents.slice(0, 3) as a (a.agent)}<span class="muted">{a.agent} · {shortModel(a.model)}</span>{/each}
         <span class="spacer"></span>
-        {#if shown}<span class="mono muted ellipsis" title={shown.cwd}>{shown.cwd.replace(/^\/home\/[^/]+/, '~')}</span>{/if}
+        {#if shown}<span class="muted ellipsis" title={shown.cwd}>{shown.cwd.replace(/^\/home\/[^/]+/, '~')}</span>{/if}
       </footer>
     {/if}
   {/if}
@@ -159,64 +163,50 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    background: var(--term-bg);
+    background: var(--bg);
+    --behind: var(--bg);
   }
   .bar {
-    height: 46px;
+    height: 60px;
     flex: none;
     display: flex;
     align-items: center;
-    gap: 10px;
-    padding: 0 12px 0 0;
-    background: var(--surface);
-    border-bottom: 1px solid var(--line);
+    gap: 12px;
+    padding: 0 12px 0 20px;
     min-width: 0;
   }
-  .stripe {
-    width: 3px;
-    align-self: stretch;
-    background: var(--accent);
-    box-shadow: 0 0 10px var(--accent);
-    flex: none;
+  .who {
+    display: flex;
+    flex-direction: column;
+    flex: 0 1 auto;
+    min-width: 64px;
+    line-height: 1.25;
+  }
+  .st {
+    font-size: var(--t-s);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .st.working {
+    color: var(--ok);
+  }
+  .st.waiting {
+    color: var(--attn);
+  }
+  .st.attention {
+    color: var(--err);
   }
   .title {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
     min-width: 0;
-    font: 600 13px var(--mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    flex: none;
     max-width: 220px;
+    font: var(--head-w) 17px/1.25 var(--head);
   }
   .title.plain {
-    font: 600 13px var(--sans);
-    letter-spacing: 0;
-    text-transform: none;
     flex: 1;
     max-width: none;
-  }
-  .pill {
-    white-space: nowrap;
-    font-size: 11.5px;
-    padding: 2px 8px;
-    border-radius: 10px;
-    flex: none;
-    color: var(--muted);
-    background: var(--surface-3);
-  }
-  .pill.working {
-    color: var(--ok);
-    background: color-mix(in srgb, var(--ok) 14%, transparent);
-  }
-  .pill.waiting {
-    color: var(--warn);
-    background: color-mix(in srgb, var(--warn) 14%, transparent);
-  }
-  .pill.attention {
-    color: var(--err);
-    background: color-mix(in srgb, var(--err) 14%, transparent);
   }
   .tabs {
     display: flex;
@@ -232,18 +222,18 @@
   .tab {
     display: flex;
     align-items: center;
-    border-radius: 7px;
-    flex: 0 1 200px;
+    border-radius: var(--r-m);
+    flex: 0 1 190px;
     min-width: 90px;
+    height: 32px;
     color: var(--muted);
   }
   .tab:hover {
-    background: var(--surface-3);
+    background: var(--hover);
   }
   .tab.on {
-    background: var(--surface-3);
+    background: var(--surface-2);
     color: var(--fg);
-    box-shadow: inset 0 0 0 1px var(--line-2);
   }
   .tab-btn {
     flex: 1;
@@ -257,7 +247,7 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--ok);
     flex: none;
   }
   .x {
@@ -267,7 +257,7 @@
     height: 20px;
     margin: 0 4px 0 2px;
     opacity: 0;
-    border-radius: 5px;
+    border-radius: var(--r-s);
     color: var(--muted);
     flex: none;
   }
@@ -277,7 +267,7 @@
     opacity: 1;
   }
   .x:hover {
-    background: var(--line-2);
+    background: var(--hover);
     color: var(--fg);
   }
   .spacer {
@@ -289,10 +279,10 @@
     align-items: center;
     gap: 10px;
     padding: 8px 10px 8px 12px;
-    border-radius: 10px;
+    border-radius: var(--r-m);
     color: var(--fg-2);
-    background: color-mix(in srgb, var(--warn) 10%, var(--surface));
-    border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
+    background: var(--surface-2);
+    border: 1.5px solid var(--attn);
   }
   .banner :global(svg) {
     color: var(--warn);
@@ -321,8 +311,8 @@
     gap: 10px;
     max-width: calc(100% - 32px);
     padding: 8px 10px 8px 14px;
-    border-radius: 10px;
-    background: var(--surface);
+    border-radius: var(--r-m);
+    background: var(--surface-2);
     border: 1px solid var(--line-2);
     box-shadow: var(--shadow);
     z-index: 3;
@@ -346,7 +336,7 @@
   .empty-state h2 {
     margin: 8px 0 0;
     color: var(--fg);
-    font-size: 17px;
+    font-size: var(--t-l);
     font-weight: 600;
   }
   .empty-state p {
@@ -354,14 +344,13 @@
     max-width: 420px;
   }
   .usage {
-    height: 32px;
+    height: 34px;
     flex: none;
     display: flex;
     align-items: center;
     gap: 16px;
-    padding: 0 12px;
-    font-size: 11.5px;
-    background: var(--surface);
+    padding: 0 20px;
+    font-size: var(--t-s);
     border-top: 1px solid var(--line);
     min-width: 0;
   }
@@ -375,16 +364,16 @@
     width: 90px;
     height: 5px;
     border-radius: 3px;
-    background: var(--line-2);
+    background: var(--surface-3);
     overflow: hidden;
   }
   .fill {
     display: block;
     height: 100%;
-    background: var(--accent);
+    background: var(--fg-2);
   }
   .fill.ok {
-    background: var(--ok);
+    background: var(--fg-2);
   }
   .fill.warn {
     background: var(--warn);

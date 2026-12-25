@@ -52,7 +52,10 @@ pub(crate) fn claude_bin() -> String {
         return p; // chosen in Settings
     }
     if let Some(home) = dirs::home_dir() {
-        for name in [".local/bin/claude", ".local/bin/claude.exe"] {
+        // npm's own `claude` is a .cmd script on Windows, which can't be started directly: use the program behind it
+        const NPM: &str = "AppData/Roaming/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe";
+        let names: &[&str] = if cfg!(windows) { &[".local/bin/claude.exe", NPM] } else { &[".local/bin/claude"] };
+        for name in names {
             let p = home.join(name);
             if p.exists() {
                 return p.to_string_lossy().into_owned();
@@ -62,9 +65,27 @@ pub(crate) fn claude_bin() -> String {
     "claude".into()
 }
 
+/// Yeacrew has no console on Windows, so every console program it starts would open a window of its own.
+pub(crate) fn no_window(cmd: &mut std::process::Command) -> &mut std::process::Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
+/// Why claude could not be started, with what to do about it when it simply isn't there.
+pub(crate) fn start_error(e: std::io::Error) -> String {
+    if e.kind() == std::io::ErrorKind::NotFound {
+        return "Claude Code was not found. Install it (claude.com/claude-code), or set its path in Settings › Sessions.".into();
+    }
+    format!("could not run claude: {e}")
+}
+
 /// Length of the longest prefix of `bytes` that does not end inside a multi-byte UTF-8
 /// character, so a character split across two reads is never mangled.
-fn utf8_safe_len(bytes: &[u8]) -> usize {
+pub(crate) fn utf8_safe_len(bytes: &[u8]) -> usize {
     match std::str::from_utf8(bytes) {
         Ok(_) => bytes.len(),
         Err(e) if e.error_len().is_none() => e.valid_up_to(),
@@ -82,16 +103,19 @@ pub fn pty_spawn(
     cols: u16,
     rows: u16,
     provider: Option<String>,
+    phone: Option<crate::phonelock::Follow>,
 ) -> Result<(), String> {
-    if !std::path::Path::new(&cwd).is_dir() {
-        return Err(format!("folder does not exist: {cwd}"));
-    }
+    let cwd = crate::paths::launch_dir(&cwd)?;
     let pair = native_pty_system()
         .openpty(PtySize { rows, cols, pixel_width: 0, pixel_height: 0 })
         .map_err(|e| e.to_string())?;
 
     let mut cmd = CommandBuilder::new(claude_bin());
-    cmd.args(&args);
+    let mut args = args;
+    if let Some(f) = &phone {
+        args.extend(crate::phonelock::launch_args(f)?);
+    }
+    cmd.args(crate::kit::with_skills(args, &cwd));
     cmd.cwd(&cwd);
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
@@ -101,10 +125,10 @@ pub fn pty_spawn(
     for k in SESSION_MARKERS {
         cmd.env_remove(k);
     }
-    // A test copy of ORCA runs with its own XDG folders; its sessions must still use the user's real ones
+    // A test copy of Yeacrew runs with its own XDG folders; its sessions must still use the user's real ones
     // (Claude Code's updater installs into XDG_DATA_HOME and relinks ~/.local/bin/claude there).
-    if std::env::var_os("ORCA_TEST_ISOLATION").is_some() {
-        for k in ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "ORCA_TEST_ISOLATION"] {
+    if std::env::var_os("YEACREW_TEST_ISOLATION").is_some() {
+        for k in ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "YEACREW_TEST_ISOLATION"] {
             cmd.env_remove(k);
         }
     }

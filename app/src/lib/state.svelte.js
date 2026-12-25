@@ -3,11 +3,15 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import * as L from './logic.js';
 import * as C from './chatlogic.js';
+import { wayOf } from './crews.js';
+import { holdBack } from './phonelogic.js';
 export { ago, bytes } from './logic.js';
 
 export const app = $state({
   projects: [],
+  share: { dir: null, connected: false, systems: [], report: null, busy: false }, // same chats on both systems
   history: [],
+  versions: { into: {}, earlier: {} }, // which chats are older versions of another one
   live: [],
   tabs: [],
   activeTab: null, // termId
@@ -15,7 +19,7 @@ export const app = $state({
   toast: null,
   modal: null, // { kind, ...props, resolve }
   // ---- where you are
-  page: 'projects', // 'projects' (home) | 'library' | 'project' | 'session' (an unlinked session in Focus) | 'settings' | 'split'
+  page: 'projects', // 'projects' (home) | 'crews' | 'kit' | 'library' | 'project' | 'session' (an unlinked session in Focus) | 'settings' | 'split'
   settingsSection: 'appearance',
   sidebar: 'full', // 'full' | 'rail' (icons only, more room for the work)
   libFilter: 'all', // all | unlinked | archived
@@ -40,7 +44,7 @@ export const app = $state({
   replied: {}, // sessionId -> time it finished a reply you haven't looked at yet ("Needs you")
   chats: {}, // termId -> chat state (chatlogic.newChat) for sessions shown as Chat
   drafts: {}, // termId -> { text, files: [path] } the chat composer holds
-  sessionView: 'chat', // how sessions open: 'chat' (ORCA's own view) | 'terminal'
+  sessionView: 'chat', // how sessions open: 'chat' (Yeacrew's own view) | 'terminal'
   linkView: null, // { projectId, linkId } shown in the handoff panel
   sending: {}, // sessionId -> short label of what is waiting to be typed into that session
   autotalk: {}, // projectId -> { on, paused, rounds, maxRounds, tokenCap, tokenStart, reason }
@@ -51,22 +55,44 @@ export const app = $state({
   pollMs: 3000, // how often history / live status / handoffs are re-read
   termFont: 13,
   homeHero: true, // Home: the greeting + message box on top
-  homeAnim: true, // Home: the animated sea behind it
-  theme: 'system', // system | midnight | graphite | abyss | nebula | daylight
+  homeAnim: false, // Home: the crew at work under the message box
+  homeView: 'cards', // Home: projects as 'cards' or on the 'map' you arrange yourself
+  font: 'character', // logic.FONTS
+  textSize: 1, // chat text, relative
+  faces: 'chars', // how agents are shown: 'chars' | 'letters' | 'dots'
+  motion: true, // animations anywhere in the app
+  voiceTidy: true, // take "um" and repeated words out of spoken text
+  talkView: 'time', // Talk: 'time' (a timeline) | 'lanes'
+  theme: 'system', // system | soft | soft-light | midnight | graphite | abyss | nebula | daylight
   home: '', // user's home folder
   newChat: null, // the "New chat" sheet is open: { cwd? } (1.5)
   models: [], // last model list Claude Code reported (for pickers before a session runs)
   agentTypes: [], // Claude Code's built-in agent types (from its initialize answer)
   claudeInfo: null, // { version, at } of the last live-options refresh
   account: null, // claude auth status (shown in Settings; never stored)
-  looks: {}, // own colour / theme of chats, roles, projects: { 's:<session>' | 'r:<role>' | 'p:<project>': { accent, theme } }
+  dark: true, // the theme on screen is a dark one
+  looks: {}, // own colour / theme / character of chats, roles, projects: { 's:<session>' | 'r:<role>' | 'p:<project>': { accent, theme, face } }
   providers: [], // other AI servers: [{ id, name, kind, baseUrl, hasKey, models, defaultModel }]
+  // ---- 2.7: crews, skills & rules (crew.svelte.js)
+  crews: [], // your saved crews: [{ id, name, description, roles, links }]
+  crewDraft: null, // the plan under the box on Home: { crew, way, daily }
+  crewEdit: null, // the crew sheet: { crew, title, note, stage, save(crew), label }
+  kit: null, // { skills, agents, synced, rules, folder, os }
+  plugins: null,
+  stage: null, // skills / agents from outside, waiting to be looked at: { id, source, items }
+  scopeEdit: null, // skill whose "where is it used" sheet is open
+  agentAdd: null, // agent being added to a crew
+  found: [], // agents that appeared since you last looked
   // ---- 1.4
   split: { layout: 'one', panes: [], active: 0 }, // page 'split': up to 4 sessions side by side (panes hold sessionIds)
   rate: null, // { util5h, resetsAt, util7d, resets7d, at } newest plan-usage numbers any chat reported
   viewer: null, // { path } file shown in the file viewer
   permMode: 'default', // permission mode new sessions start in: default | acceptEdits | auto | plan | bypassPermissions
   dragTab: null, // termId of a tab being dragged from the tab strip
+  remote: { enabled: false, running: false, error: '', port: 4747, online: 0, devices: [] }, // phone access (remote.rs)
+  admin: { ready: false, locked: false, root: false, visit: null, log: [] }, // the admin password and the visit that is open
+  phoneLock: { projects: {}, chats: {} }, // codes for chats followed in the Claude app (phonelock.rs)
+  lockSetup: null, // { key, then } while a phone lock is being set up
   dropTarget: null, // what it is over: 'tab:<termId>:before|after' | 'zone:left|right|top|bottom|center' | 'pane:<i>'
 });
 
@@ -97,6 +123,7 @@ listen('chat-event', (e) => {
   if (!chat) return;
   const hint = C.applyEvent(chat, event);
   const tab = app.tabs.find((t) => t.termId === id);
+  if (hint === 'init' && tab) begun.add(tab.sessionId);
   if (hint === 'done' && tab) {
     if (app.focusTerm !== id) app.replied = { ...app.replied, [tab.sessionId]: Date.now() };
     refreshHistory(); // tokens and handoffs right away
@@ -140,6 +167,9 @@ export function toast(msg, isError = false) {
   toastTimer = setTimeout(() => (app.toast = null), isError ? 6000 : 2500);
 }
 
+/** Something a phone asked for needs a yes first: the phone shows the question and asks again with force. */
+export class NeedsOk extends Error {}
+
 /** Open a modal; resolves with the user's answer (or null on cancel). */
 export function ask(props) {
   return new Promise((resolve) => {
@@ -147,7 +177,7 @@ export function ask(props) {
   });
 }
 
-async function call(cmd, args) {
+export async function call(cmd, args) {
   try {
     return await invoke(cmd, args);
   } catch (e) {
@@ -161,6 +191,79 @@ export async function refreshProjects() {
   app.projects = await call('list_projects');
 }
 
+// ---------- same chats on both systems (share.rs) ----------
+let sharing = null; // the sync that is running now
+let shareTold = ''; // last problem shown, so it is not repeated on every sync
+/** Chats with a tab running here: they are sent, but never written to. */
+const openIds = () => app.tabs.filter((t) => t.started && !t.exited).map((t) => t.sessionId);
+/** Never start a chat while its file may be being brought up to date. */
+export const shareIdle = async () => {
+  while (sharing) await sharing;
+};
+
+export async function loadShare() {
+  Object.assign(app.share, await invoke('share_status'));
+}
+
+/** Called when skills, rules or crews arrived from the other system. */
+export const onKit = new Set();
+
+async function runShare(cmd, args) {
+  await shareIdle();
+  app.share.busy = true;
+  const run = invoke(cmd, { ...args, open: openIds() });
+  sharing = run.then(() => {}, () => {});
+  try {
+    const r = await run;
+    app.share.connected = !!r;
+    app.share.report = r;
+    if (r?.kit?.received) onKit.forEach((f) => f());
+    const told = r?.conflicts.length ? `${L.plural(r.conflicts.length, 'chat')} continued on both systems — pick a version in Settings › Both systems.` : r?.errors[0] ?? r?.kit?.notes[0] ?? '';
+    if (told && told !== shareTold) toast(told, true);
+    shareTold = told;
+    return r;
+  } catch (e) {
+    app.share.connected = false;
+    if (String(e) !== shareTold) toast(e, true);
+    shareTold = String(e);
+    return null;
+  } finally {
+    sharing = null;
+    app.share.busy = false;
+  }
+}
+
+/** Copy chats both ways (nothing happens while sharing is off). */
+export async function syncShare() {
+  if (!app.share.dir || sharing) return null;
+  return runShare('share_sync', {});
+}
+
+export async function setShare(dir) {
+  await shareIdle();
+  Object.assign(app.share, await call('share_set', { dir }), { report: null });
+  shareTold = '';
+  await syncShare();
+  await refreshProjects();
+  await refreshHistory();
+}
+
+/** keep: 'mine' (this system's version) | 'shared' (the other one) */
+export async function resolveShare(sessionId, keep) {
+  const ok = await ask({
+    kind: 'confirm',
+    title: keep === 'mine' ? "Keep this system's version?" : "Use the other system's version?",
+    message:
+      keep === 'mine'
+        ? "It becomes the shared version. The other system's version is moved to the \"replaced\" folder inside the shared folder."
+        : "This system's version of the chat goes to the Trash and the other system's version takes its place.",
+    confirm: keep === 'mine' ? 'Keep this one' : 'Use the other one',
+  });
+  if (!ok) return;
+  await runShare('share_resolve', { sessionId, keep });
+  await refreshHistory();
+}
+
 let polling = false;
 export async function refreshHistory() {
   if (polling) return;
@@ -168,6 +271,7 @@ export async function refreshHistory() {
   try {
     const [h, l, ho, tm] = await Promise.all([invoke('list_history'), invoke('list_live'), invoke('list_handoffs'), invoke('list_teams')]);
     app.history = h;
+    app.versions = L.chatVersions(h);
     app.live = l;
     const teams = Object.fromEntries(tm.map((p) => [p.projectId, p.teams]));
     if (JSON.stringify(teams) !== JSON.stringify($state.snapshot(app.teams))) app.teams = teams;
@@ -246,6 +350,16 @@ export function openSettings(section = null) {
 export function toggleSidebar() {
   app.sidebar = app.sidebar === 'rail' ? 'full' : 'rail';
   setPref('sidebar', app.sidebar);
+}
+
+export function goCrews() {
+  app.page = 'crews';
+  rememberPlace();
+}
+
+export function goKit() {
+  app.page = 'kit';
+  rememberPlace();
 }
 
 export function goLibrary(filter = 'all') {
@@ -357,9 +471,9 @@ export function isAsking(sessionId) {
 /** Board status of a role (= border colour): working · waiting · attention · off. */
 export function roleStatus(node) {
   if (L.isTeam(node)) {
-    // a team shows its most urgent member: attention > waiting for you > working > off
+    // a team shows its most urgent member: stopped > needs you > working > ready > off
     const st = teamMemberIds(node).map((sid) => sessionStatus(node, sid));
-    for (const k of ['attention', 'working', 'waiting']) if (st.includes(k)) return k;
+    for (const k of ['attention', 'waiting', 'working', 'idle']) if (st.includes(k)) return k;
     return 'off';
   }
   const sid = activeSession(node)?.id;
@@ -375,6 +489,7 @@ export function sessionStatus(node, sid) {
     blocked: !!node.budget && sessionBudget(node, sid).blocked,
     asking: sid ? isAsking(sid) : false,
     crashed: !!tab?.exited && tab.code != null && tab.code !== 0,
+    replied: !!(sid && app.replied[sid]),
   });
 }
 
@@ -407,7 +522,7 @@ export const nodeStatus = (node) => L.nodeStatus(node, liveOf);
 
 // ---------- lookups ----------
 export function liveOf(sessionId) {
-  // a session shown as Chat: ORCA knows its state exactly from the stream
+  // a session shown as Chat: Yeacrew knows its state exactly from the stream
   const tab = app.tabs.find((t) => t.sessionId === sessionId && t.view === 'chat' && t.started && !t.exited);
   const chat = tab && app.chats[tab.termId];
   if (chat) return { sessionId, pid: 0, status: chat.perms.length ? 'waiting' : chat.busy ? 'busy' : 'idle', chat: true };
@@ -445,17 +560,26 @@ export async function chatSay(tab, text, files = []) {
   markSeen(tab.sessionId);
 }
 
+/** Take a request off the list before answering it: here and on a phone, only the first answer is sent. */
+function takePerm(chat, perm) {
+  if (!chat?.perms.some((p) => p.requestId === perm.requestId)) return false;
+  chat.perms = chat.perms.filter((p) => p.requestId !== perm.requestId);
+  return true;
+}
+
 /** Answer the oldest permission request of a chat. decision: allow | always | deny */
 export async function chatAnswer(tab, perm, decision, reason = '') {
   const chat = app.chats[tab.termId];
+  if (!takePerm(chat, perm)) return false;
   await invoke('chat_send', { id: tab.termId, line: C.permLine(perm, decision, reason) }).catch((e) => toast(e, true));
-  if (chat) chat.perms = chat.perms.filter((p) => p.requestId !== perm.requestId);
+  return true;
 }
 
 export async function chatAnswerQuestion(tab, perm, answers) {
   const chat = app.chats[tab.termId];
+  if (!takePerm(chat, perm)) return false;
   await invoke('chat_send', { id: tab.termId, line: C.answerLine(perm, answers) }).catch((e) => toast(e, true));
-  if (chat) chat.perms = chat.perms.filter((p) => p.requestId !== perm.requestId);
+  return true;
 }
 
 /** Stop the reply in progress (Esc in a terminal, an interrupt in a chat). */
@@ -466,15 +590,22 @@ export function interruptTab(tab) {
 }
 
 /** Switch a session between Chat and Terminal (one process at a time; same session and history). */
-export async function setTabView(tab, view) {
+export async function setTabView(tab, view, { away = false, force = false } = {}) {
   if (!tab || tab.view === view) return;
-  if (tab.started && !tab.exited && liveOf(tab.sessionId)?.status === 'busy') {
+  if (!force && tab.started && !tab.exited && liveOf(tab.sessionId)?.status === 'busy') {
+    if (away) throw new NeedsOk('It is replying right now. Switching cuts this reply off; the conversation is kept.');
     const ok = await ask({ kind: 'confirm', title: `Switch to ${view === 'chat' ? 'Chat' : 'Terminal'} now?`, message: 'The session is replying right now. Switching restarts it in the other view, which cuts this reply off. The conversation itself is kept.', confirm: 'Switch' });
     if (!ok) return;
+  }
+  if (tab.follow) {
+    tab.follow = false; // only the terminal can be followed
+    toast('No longer followed on your phone.');
   }
   tab.view = view;
   if (tab.started) restartTab(tab);
 }
+
+export const refreshPhoneLock = async () => (app.phoneLock = await invoke('phone_lock_status').catch(() => app.phoneLock));
 
 export function historyOf(sessionId) {
   return app.history.find((h) => h.id === sessionId) ?? null;
@@ -502,8 +633,8 @@ export async function addProject() {
 export async function removeProject(project) {
   const ok = await ask({
     kind: 'confirm',
-    title: `Remove "${project.name}" from ORCA?`,
-    message: 'ORCA forgets this project. Its folder, its .sandbox settings and all sessions stay on disk; adding the folder again restores it.',
+    title: `Remove "${project.name}" from Yeacrew?`,
+    message: 'Yeacrew forgets this project. Its folder, its .sandbox settings and all sessions stay on disk; adding the folder again restores it.',
     confirm: 'Remove',
   });
   if (!ok) return;
@@ -581,13 +712,14 @@ function tabTitle(sessionId, fallback) {
  * Open (resume) a session, or show it if it's already open. navigate=false starts it where it is
  * (Board windows, background deliveries) without switching what you're looking at.
  */
-export async function openSession(sessionId, cwd, title, { navigate = true } = {}) {
+export async function openSession(sessionId, cwd, title, { navigate = true, away = false, force = false, view = undefined, first = null } = {}) {
   const existing = app.tabs.find((t) => t.sessionId === sessionId);
   if (existing) return activateTab(existing, { navigate });
   const link = linkOf(sessionId);
-  if (link && !(await allowedByBudget(link.project, link.node))) return;
+  if (link && !(await allowedByBudget(link.project, link.node, away))) return;
   const live = liveOf(sessionId);
-  if (live) {
+  if (live && away && !force) throw new NeedsOk('This chat is running in another terminal on the computer. Opening it here too can mix it up.');
+  if (live && !force) {
     const ok = await ask({
       kind: 'confirm',
       title: 'This session is running elsewhere',
@@ -596,8 +728,10 @@ export async function openSession(sessionId, cwd, title, { navigate = true } = {
     });
     if (!ok) return;
   }
-  const tab = makeTab(sessionId, cwd, title ?? tabTitle(sessionId));
+  await shareIdle();
+  const tab = makeTab(sessionId, cwd, title ?? tabTitle(sessionId), view);
   tab.started = true;
+  tab.first = first;
   app.tabs.push(tab);
   place(tab.termId, navigate);
 }
@@ -607,17 +741,30 @@ const nodeExtras = (sessionId) => {
   const node = linkOf(sessionId)?.node;
   return L.nodeLaunchArgs(node, node ? L.memberOf(node, sessionId)?.index ?? null : null);
 };
+const begun = new Set(); // conversations that began in this window: known here before the history notices their file
 /** Resume args of a tab: the role's model / subagents, then what was picked in the chat box (model, effort, mode). */
-const resumeArgs = (sessionId, opts = null) => L.resumeArgs(sessionId, !!historyOf(sessionId), [...nodeExtras(sessionId), ...L.optArgs(opts, app.permMode)]);
+const resumeArgs = (sessionId, opts = null) => L.resumeArgs(sessionId, begun.has(sessionId) || !!historyOf(sessionId), [...nodeExtras(sessionId), ...L.optArgs(opts, app.permMode)]);
 const argsOf = (tab) => resumeArgs(tab.sessionId, tab.opts);
 
-function makeTab(sessionId, cwd, title, view = app.sessionView, opts = {}) {
+// ---- a crew's way of working belongs to the roles it was started with (kept on this computer, never in a crew file)
+/** { way, nodes: [role ids] } of a project that has a crew, or null. */
+export const crewOf = (projectId) => pref(`crew:${projectId}`, null);
+const wayOpts = (projectId, nodeId) => {
+  const c = projectId && crewOf(projectId);
+  return c?.nodes.includes(nodeId) ? { mode: wayOf(c.way).mode } : {};
+};
+
+function makeTab(sessionId, cwd, title, view = app.sessionView, opts = null) {
+  if (!opts) {
+    const l = linkOf(sessionId);
+    opts = wayOpts(l?.project.id, l?.node.id);
+  }
   return { termId: newTermId(), sessionId, cwd, args: resumeArgs(sessionId, opts), title, view, opts, exited: false, code: null, started: false, provider: pref('sessionProvider', {})[sessionId] ?? null };
 }
 
 /** Start a fresh session in a role; its instructions become part of the session's system prompt. */
-export async function newChatInNode(project, node, { navigate = true, member = null } = {}) {
-  if (!(await allowedByBudget(project, node))) return;
+export async function newChatInNode(project, node, { navigate = true, member = null, away = false, first = null, view = away ? 'chat' : app.sessionView } = {}) {
+  if (!(await allowedByBudget(project, node, away))) return;
   const sessionId = crypto.randomUUID();
   const role = (await call('get_role', { projectId: project.id, nodeId: node.id })).trim();
   const before = app.projects.find((p) => p.id === project.id)?.nodes.find((n) => n.id === node.id) ?? node;
@@ -644,8 +791,9 @@ export async function newChatInNode(project, node, { navigate = true, member = n
   const proj = app.projects.find((p) => p.id === project.id) ?? project;
   const outgoing = (seat === null || seat === 0) && linksOf(project.id).some((l) => l.from === node.id);
   const budgetInfo = proj.budgetAware ? L.budgetPrompt(seat === null ? node.label : `${name} (your own budget)`, fresh.budget, cacheWeight(), !!fresh.agents?.length, outgoing) : '';
-  const args = L.newChatArgs(sessionId, project.name, name, role, [teamInfo, info, budgetInfo].filter(Boolean).join('\n\n'), [...L.nodeLaunchArgs(fresh, seat), ...L.optArgs({}, app.permMode)]);
-  const tab = { termId: newTermId(), sessionId, cwd: node.launchCwd, args, title: `${name} · ${project.name}`, view: app.sessionView, opts: {}, exited: false, code: null, started: true };
+  const opts = wayOpts(project.id, node.id);
+  const args = L.newChatArgs(sessionId, project.name, name, role, [teamInfo, info, budgetInfo].filter(Boolean).join('\n\n'), [...L.nodeLaunchArgs(fresh, seat), ...L.optArgs(opts, app.permMode)]);
+  const tab = { termId: newTermId(), sessionId, cwd: node.launchCwd, args, title: `${name} · ${project.name}`, view, opts, exited: false, code: null, started: true, first };
   app.tabs.push(tab);
   place(tab.termId, navigate);
   return sessionId;
@@ -664,6 +812,7 @@ export async function activateTab(tab, { navigate = true } = {}) {
       });
       if (!ok) return;
     }
+    await shareIdle();
     tab.args = argsOf(tab);
     tab.started = true;
   }
@@ -715,9 +864,18 @@ export function sendWhenReady(sessionId, text, label = 'message') {
 
 async function pump() {
   await refreshHistory(); // fresh live status
+  if (app.tabs.some((t) => t.follow)) await refreshPhoneLock();
   const now = Date.now();
   for (const item of [...outbox]) {
     const tab = app.tabs.find((t) => t.sessionId === item.sessionId && t.started && !t.exited);
+    if (tab && holdBack(tab, app.phoneLock)) {
+      // the phone lock would refuse it: keep it until you unlock
+      item.deadline = now + 120_000;
+      item.idleSince = 0;
+      if (!item.held) toast(`${tab.title.split(' · ')[0]} is locked for your phone. The ${app.sending[item.sessionId] ?? 'message'} waits until you unlock it.`);
+      item.held = true;
+      continue;
+    }
     const live = liveOf(item.sessionId);
     const idle = tab && !tab.blocked && live && live.status !== 'busy' && !isAsking(item.sessionId);
     if (idle) {
@@ -749,7 +907,7 @@ async function pump() {
 }
 
 /** Make sure the node's active chat is open in a tab (starting one if it has none). Returns its id or null. */
-async function ensureNodeChat(project, node) {
+async function ensureNodeChat(project, node, away = false) {
   const fresh = app.projects.find((p) => p.id === project.id)?.nodes.find((n) => n.id === node.id) ?? node;
   let sessionId;
   // background work (deliver, ask, send instructions) never switches what you're looking at
@@ -757,8 +915,8 @@ async function ensureNodeChat(project, node) {
   else {
     const last = activeSession(fresh);
     sessionId = last?.id;
-    if (sessionId) await openSession(sessionId, last.cwd, `${fresh.label} · ${project.name}`, { navigate: false });
-    else sessionId = await newChatInNode(project, fresh, { navigate: false });
+    if (sessionId) await openSession(sessionId, last.cwd, `${fresh.label} · ${project.name}`, { navigate: false, away });
+    else sessionId = await newChatInNode(project, fresh, { navigate: false, away });
   }
   if (!sessionId) return null;
   const tab = app.tabs.find((t) => t.sessionId === sessionId && t.started);
@@ -773,7 +931,9 @@ export const unreadFor = (projectId, nodeId) => L.unreadFor(linksOf(projectId), 
 export const unreadTotal = (projectId) => L.unreadTotal(linksOf(projectId));
 
 async function handoffInfoFor(project, node) {
-  const links = linksOf(project.id);
+  // asked fresh: the list on screen is a few seconds old, and a crew's first chat starts right after its links were made
+  const all = await invoke('list_handoffs').catch(() => null);
+  const links = all?.find((p) => p.projectId === project.id)?.links ?? linksOf(project.id);
   const label = (id) => project.nodes.find((n) => n.id === id)?.label ?? id;
   const outgoing = [];
   for (const l of links.filter((l) => l.from === node.id)) {
@@ -788,6 +948,7 @@ async function handoffInfoFor(project, node) {
 /**
  * opts.only: deliver just these link ids (auto-deliver); opts.sessionId: the receiving chat is already
  * open — type into it without opening/focusing anything (auto-deliver runs in the background).
+ * opts.quiet: open the role's chat in the background first, without any question (crews that work alone).
  */
 export async function deliverToNode(project, node, opts = {}) {
   const incoming = linksOf(project.id).filter((l) => l.to === node.id && l.unread > 0 && (!opts.only || opts.only.includes(l.id)));
@@ -799,16 +960,17 @@ export async function deliverToNode(project, node, opts = {}) {
     if (t.unread.trim()) parts.push({ link: l, size: t.size, fromLabel: label(l.from), text: t.unread, path: t.path });
   }
   if (!parts.length) return;
-  const sessionId = opts.sessionId ?? (await ensureNodeChat(project, node));
+  const sessionId = opts.sessionId ?? (await ensureNodeChat(project, node, !!opts.quiet));
   if (!sessionId) return;
-  toast(`${opts.sessionId ? 'Auto-delivering' : 'Delivering'} ${parts.length > 1 ? `${parts.length} links' notes` : 'notes'} to ${node.label}…`);
+  if (app.sending[sessionId]) return opts.sessionId ? undefined : toast(`Already waiting to go to ${node.label}.`);
+  toast(`${opts.sessionId || opts.quiet ? 'Auto-delivering' : 'Delivering'} ${parts.length > 1 ? `${parts.length} links' notes` : 'notes'} to ${node.label}…`);
   try {
     await sendWhenReady(sessionId, L.withNow(L.deliveryMessage(node.label, parts)), 'handoff');
   } catch {
     return; // not sent, so nothing is marked delivered
   }
   for (const p of parts) await call('mark_delivered', { projectId: project.id, linkId: p.link.id, upto: p.size });
-  if (opts.sessionId) countRound(project.id);
+  if (opts.sessionId || opts.quiet) countRound(project.id);
   await refreshHistory();
 }
 
@@ -980,7 +1142,8 @@ export function nodeBudget(node) {
 /** Budget standing of one session: in a team every member has the role's daily budget for itself. */
 export function sessionBudget(node, sessionId) {
   if (!L.isTeam(node) || !sessionId) return nodeBudget(node);
-  const used = chatToday(sessionId);
+  // editing a message moves the member to a new copy: what was used before the edit still counts
+  const used = [sessionId, ...(app.versions.earlier[sessionId] ?? [])].reduce((a, id) => a + chatToday(id), 0);
   return { ...L.budgetState(node, used, L.dayKey()), used };
 }
 
@@ -1010,10 +1173,11 @@ export function editBudget(project, node) {
 }
 
 /** In block mode over budget: ask to override for today. Returns true if the node may run. */
-export async function allowedByBudget(project, node) {
+export async function allowedByBudget(project, node, away = false) {
   const fresh = app.projects.find((p) => p.id === project.id)?.nodes.find((n) => n.id === node.id) ?? node;
   const b = nodeBudget(fresh);
   if (!b.blocked) return true;
+  if (away) throw new Error(`${fresh.label} reached its daily budget. Allow more in Yeacrew on the computer.`);
   const ok = await ask({
     kind: 'confirm',
     title: `${fresh.label} reached its daily budget`,
@@ -1117,8 +1281,16 @@ export async function loadArchived() {
 
 export const isArchived = (id) => app.archived.has(id);
 
-/** A node's chats without the archived ones (the last one is the active chat). */
-export const visibleSessions = (node) => node.sessions.filter((s) => !app.archived.has(s.id));
+/** A node's chats without the archived ones and older versions (the last one is the active chat). */
+export const visibleSessions = (node) => node.sessions.filter((s) => !app.archived.has(s.id) && (!isEarlier(s.id) || (node.members ?? []).includes(s.id)));
+
+/** An older version whose newest one is in the same place (same role, or no role): lists show only the newest. */
+export function isEarlier(id) {
+  const newest = app.versions.into[id];
+  return !!newest && linkOf(newest)?.node.id === linkOf(id)?.node.id;
+}
+export const newestOf = (id) => historyOf(app.versions.into[id] ?? id);
+export const earlierOf = (id) => (app.versions.earlier[id] ?? []).filter(isEarlier).map(historyOf).filter(Boolean);
 
 /** The session that speaks for a role: a team's lead, else the newest session. */
 export function activeSession(node) {
@@ -1192,7 +1364,7 @@ export function showMember(node, sid) {
 
 /** You write to a team's channel (wakes every member). */
 export async function postToTeam(projectId, nodeId, text) {
-  await call('append_team', { projectId, nodeId, author: 'you (written in ORCA)', text });
+  await call('append_team', { projectId, nodeId, author: 'you (written in Yeacrew)', text });
   await refreshHistory();
 }
 
@@ -1241,7 +1413,7 @@ async function teamDeliver() {
   }
 }
 
-// ---------- "needs you" outside ORCA: window title + a status file ----------
+// ---------- "needs you" outside Yeacrew: window title + a status file ----------
 let lastStatus = '';
 /** Sessions waiting for an answer (permission / question) and sessions working, for the title and status.json. */
 export function sessionStates() {
@@ -1265,14 +1437,14 @@ function publishStatus() {
   if (sig === lastStatus) return;
   lastStatus = sig;
   const n = s.waiting.length;
-  const title = n ? `(${n}) ORCA — needs you` : 'ORCA';
+  const title = n ? `(${n}) Yeacrew — needs you` : 'Yeacrew';
   document.title = title;
   import('@tauri-apps/api/window').then((w) => w.getCurrentWindow().setTitle(title)).catch(() => {});
   invoke('write_status', { json: JSON.stringify({ updatedAt: new Date().toISOString(), ...s }) }).catch(() => {});
 }
 
 // ---------- conversation (Talk view) ----------
-// ORCA notes when it first sees each handoff / team post (agents' own heading times are unreliable). Posts it
+// Yeacrew notes when it first sees each handoff / team post (agents' own heading times are unreliable). Posts it
 // sees arrive one or a few at a time are "live": their seen time is the real time. A big first read is history.
 const seenAt = new Map(Object.entries(pref('convSeen', {})));
 const liveKeys = new Set(pref('convLive', []));
@@ -1340,19 +1512,20 @@ export async function archiveChat(sessionId, on = true) {
 /** Delete a chat from Claude Code: its files go to the system Trash (restorable from there). */
 export async function deleteChat(sessionId) {
   const tab = app.tabs.find((t) => t.sessionId === sessionId);
-  if (tab && tab.started && !tab.exited) return toast('This session is open in ORCA — stop it first (✕ on its tab).', true);
+  if (tab && tab.started && !tab.exited) return toast('This session is open in Yeacrew — stop it first (✕ on its tab).', true);
   const live = liveOf(sessionId);
   if (live) return toast(`This session is running in another terminal (pid ${live.pid}) — close it there first.`, true);
   const ok = await ask({
     kind: 'confirm',
     title: `Delete "${sessionTitle(sessionId)}"?`,
     message:
-      "Moves the session's files to the Trash. It disappears from Claude Code (claude --resume) and from ORCA. " +
+      "Moves the session's files to the Trash. It disappears from Claude Code (claude --resume) and from Yeacrew. " +
       'You can still restore it from the Trash in your file manager.',
     confirm: 'Move to Trash',
   });
   if (!ok) return;
   await call('delete_chat', { sessionId });
+  begun.delete(sessionId);
   saveLooks(L.patchLook(app.looks, `s:${sessionId}`, { accent: null, theme: null }));
   if (tab) closeTab(tab);
   const l = linkOf(sessionId);
@@ -1389,6 +1562,29 @@ function autoDeliver() {
         .catch(() => {})
         .finally(() => ids.forEach((id) => autoInFlight.delete(id)));
     }
+    wakeRoles(project);
+  }
+}
+
+/** In a crew that passes work on by itself, a role's chat opens when the first note for it arrives. */
+const wakeAt = {}; // role -> when it may be tried again
+function wakeRoles(project) {
+  const crew = crewOf(project.id);
+  if (!crew || !wayOf(crew.way).auto) return;
+  for (const id of crew.nodes) {
+    const node = project.nodes.find((n) => n.id === id);
+    const due = linksOf(project.id).filter((l) => l.to === id && l.auto && l.unread && !autoInFlight.has(l.id));
+    const key = `${project.id}/${id}`;
+    if (!node || L.isTeam(node) || !due.length || (wakeAt[key] ?? 0) > Date.now()) continue;
+    const sid = activeSession(node)?.id;
+    // open somewhere: the usual delivery does it. Stopped by you or by an error: it stays stopped
+    if (sid && (liveOf(sid) || app.tabs.some((t) => t.sessionId === sid && t.started))) continue;
+    if (nodeBudget(node).blocked) continue;
+    wakeAt[key] = Date.now() + 60_000;
+    due.forEach((l) => autoInFlight.add(l.id));
+    deliverToNode(project, node, { only: due.map((l) => l.id), quiet: true })
+      .catch(() => {})
+      .finally(() => due.forEach((l) => autoInFlight.delete(l.id)));
   }
 }
 
@@ -1402,26 +1598,6 @@ export async function setLinkAuto(projectId, linkId, on) {
   await refreshHistory(); // the handoff list carries the flag that auto-delivery reads
   // turning a link to auto starts auto-talk for the project (with its guardrails)
   if (on && !autoTalkOf(projectId).on) startAutoTalk(projectId);
-}
-
-// ---------- templates & notes ----------
-export async function applyTemplate(project, tpl) {
-  const g = await call('get_graph', { projectId: project.id });
-  const pos = L.templatePositions(tpl, g.positions);
-  const ids = {};
-  for (const [i, n] of tpl.nodes.entries()) {
-    const created = await call('add_node', { projectId: project.id, label: n.label, launchCwd: null });
-    ids[n.label] = created.id;
-    await call('set_role', { projectId: project.id, nodeId: created.id, text: n.role });
-    const agents = L.templateAgents(n);
-    if (agents.length) await call('set_agents', { projectId: project.id, nodeId: created.id, agents });
-    g.positions[created.id] = pos[i];
-  }
-  for (const [a, b] of tpl.links) g.links.push({ id: `${ids[a]}->${ids[b]}`, from: ids[a], to: ids[b], auto: false });
-  await call('save_graph', { projectId: project.id, graph: { positions: g.positions, links: g.links, windows: g.windows ?? {} } });
-  await refreshProjects();
-  await loadGraph();
-  toast(`Added "${tpl.name}": ${tpl.nodes.length} roles with instructions, subagents and links. Edit anything you like.`);
 }
 
 // ---------- budget-aware nodes ----------
@@ -1459,7 +1635,21 @@ export function loadPrefs() {
   app.pollMs = pref('pollMs', 3000);
   app.termFont = pref('termFont', 13);
   app.homeHero = pref('homeHero', true);
-  app.homeAnim = pref('homeAnim', true);
+  if (pref('lookVersion', 1) < 2) {
+    // 1.12: everyone starts on the new look once; the older themes stay in the list
+    const was = pref('theme', 'system');
+    if (was !== 'system') setPref('theme', ['daylight', 'light'].includes(was) ? 'soft-light' : 'soft');
+    setPref('homeAnim', false);
+    setPref('lookVersion', 2);
+  }
+  app.homeAnim = pref('homeAnim', false);
+  app.homeView = pref('homeView', 'cards');
+  app.font = pref('font', 'character');
+  app.textSize = pref('textSize', 1);
+  app.faces = pref('faces', 'chars');
+  app.motion = pref('motion', true);
+  app.talkView = pref('talkView', 'time');
+  app.voiceTidy = pref('voiceTidy', true);
   app.theme = L.migrateTheme(pref('theme', 'system'));
   app.looks = pref('looks', {});
   app.sessionView = pref('sessionView', 'chat');
@@ -1486,13 +1676,21 @@ const osLight = () => {
 export const shownTheme = () => L.resolveTheme(app.theme, osLight());
 
 export function applyTheme() {
-  document.documentElement.dataset.theme = shownTheme();
+  const root = document.documentElement;
+  const f = L.fontOf(app.font);
+  app.dark = L.isDark(shownTheme());
+  root.dataset.theme = shownTheme();
+  root.dataset.motion = app.motion ? 'on' : 'off';
+  root.style.setProperty('--sans', `${f.body}, system-ui, 'Segoe UI', Ubuntu, sans-serif`);
+  root.style.setProperty('--head', `${f.head}, ${f.body}, system-ui, sans-serif`);
+  root.style.setProperty('--head-w', f.weight);
+  root.style.setProperty('--chat-scale', app.textSize);
 }
 
 export function setSetting(key, value) {
   app[key] = value;
   setPref(key, value);
-  if (key === 'theme') applyTheme();
+  if (['theme', 'font', 'textSize', 'motion'].includes(key)) applyTheme();
 }
 
 // ---------- trust question ("Is this a project you created or one you trust?") ----------
@@ -1560,8 +1758,9 @@ export function startAutoTalk(projectId) {
   // remember how far each team channel was: older agent posts are history, not work to deliver
   // (resuming after a limit keeps the old mark: posts written while paused are still work to deliver)
   const prev = autoTalkOf(projectId);
+  const more = p && prev.reason === 'day' ? { day: L.dayKey(), from: autoTalkUsed(p) + (prev.more?.day === L.dayKey() ? prev.more.from : 0) } : prev.more;
   const teamBase = prev.on && prev.teamBase ? prev.teamBase : Object.fromEntries(teamsOf(projectId).map((t) => [t.nodeId, t.size]));
-  setAutoTalk(projectId, { on: true, paused: false, rounds: 0, tokenStart: p ? projectToday(p) : 0, reason: '', teamBase });
+  setAutoTalk(projectId, { on: true, paused: false, rounds: 0, tokenStart: p ? projectToday(p) : 0, reason: '', teamBase, more });
   toast('Auto-talk on: sessions on ⚡ links pass work to each other. Pause or Stop any time.');
 }
 
@@ -1574,25 +1773,33 @@ export function stopAutoTalk(projectId) {
 }
 
 /** Change the guardrails (kept per project). */
-export function setAutoTalkLimits(projectId, maxRounds, tokenCap) {
-  setPref(`autotalk:${projectId}`, { maxRounds, tokenCap });
-  setAutoTalk(projectId, { maxRounds, tokenCap });
+export function setAutoTalkLimits(projectId, maxRounds, tokenCap, daily = 0) {
+  const limits = { maxRounds, tokenCap, daily };
+  setPref(`autotalk:${projectId}`, limits);
+  setAutoTalk(projectId, limits);
 }
 
 export function autoTalkUsed(project) {
-  return Math.max(0, projectToday(project) - autoTalkOf(project.id).tokenStart);
+  const at = autoTalkOf(project.id);
+  if (!at.daily) return Math.max(0, projectToday(project) - at.tokenStart);
+  // a crew's daily limit counts its own roles only; "Resume" at the limit allows the same amount once more
+  const own = crewOf(project.id)?.nodes;
+  const used = project.nodes.filter((n) => !own || own.includes(n.id)).reduce((a, n) => a + nodeToday(n).eff, 0);
+  return Math.max(0, used - (at.more?.day === L.dayKey() ? at.more.from : 0));
 }
 
 /** Gate for automatic work; pauses auto-talk (once) when a guardrail is hit. */
 function autoTalkOk(project) {
   const at = autoTalkOf(project.id);
-  const g = L.autoTalkGate(at, projectToday(project));
-  if (!g.ok && at.on && !at.paused && (g.reason === 'rounds' || g.reason === 'tokens')) {
+  const g = L.autoTalkGate(at, at.daily ? autoTalkUsed(project) : projectToday(project));
+  if (!g.ok && at.on && !at.paused && ['rounds', 'tokens', 'day'].includes(g.reason)) {
     setAutoTalk(project.id, { paused: true, reason: g.reason });
     toast(
       g.reason === 'rounds'
         ? `Auto-talk in ${project.name} paused: ${at.maxRounds} rounds done. Resume to allow more.`
-        : `Auto-talk in ${project.name} paused: it used its ${L.fmtTokens(at.tokenCap)} token cap.`,
+        : g.reason === 'day'
+          ? `${project.name}: today's limit of ${L.fmtTokens(at.daily)} tokens is reached. The crew stops passing work on. Resume allows as much again.`
+          : `Auto-talk in ${project.name} paused: it used its ${L.fmtTokens(at.tokenCap)} token cap.`,
       true,
     );
   }
@@ -1636,7 +1843,9 @@ function watchTurns() {
         const ids = team ? [...out.map((l) => l.id), '__team'] : out.map((l) => l.id);
         const startS = team ? { ...t.sizesAtStart, __team: t.chanAtStart } : t.sizesAtStart;
         const nowS = team ? { ...sizes, __team: chanSize } : sizes;
-        const ask = L.shouldAskForHandoff({ ...common, autoOut: ids, sizesAtStart: startS, sizesNow: nowS });
+        // a crew's lead that has handed out work and now writes nothing has finished: that is how a crew stops
+        const done = !team && crewOf(project.id)?.nodes[0] === node.id && out.some((l) => l.size > 0);
+        const ask = !done && L.shouldAskForHandoff({ ...common, autoOut: ids, sizesAtStart: startS, sizesNow: nowS });
         t.busy = busy;
         if (!ask || !autoTalkOk(project)) continue;
         t.asked = true;
@@ -1770,9 +1979,10 @@ export function chatSetEffort(tab, level) {
   setOpt(tab, 'effort', level);
   ctl(tab.termId, C.effortLine(level));
 }
-export async function chatSetMode(tab, mode) {
+export async function chatSetMode(tab, mode, { away = false, force = false } = {}) {
   if (mode === 'bypassPermissions') {
-    const ok = await ask({
+    if (away && !force) throw new NeedsOk('Claude will run every command and edit without asking, also deleting files. The chat restarts to switch; the conversation is kept.');
+    const ok = force || await ask({
       kind: 'confirm',
       title: 'Bypass all permission checks?',
       message: 'Claude then runs every command and edit without asking — including deleting files. Only for folders you can afford to lose or have backed up. The session restarts to switch (the conversation is kept).',
@@ -1830,7 +2040,7 @@ async function adoptFork(tab, newId) {
 }
 
 // ---------- 1.4: usage on top ----------
-/** Effective tokens used today by every session ORCA knows about. */
+/** Effective tokens used today by every session Yeacrew knows about. */
 export function todayTotal() {
   const day = L.dayKey();
   const w = cacheWeight();
@@ -1845,7 +2055,7 @@ export function todayTotal() {
 // ---------- 1.4: file viewer ----------
 export function openFile(path) {
   if (!path) return;
-  const p = path.startsWith('~/') && app.home ? app.home + path.slice(1) : path;
+  const p = /^~[\\/]/.test(path) && app.home ? app.home + path.slice(1) : path;
   app.viewer = { path: p };
 }
 
@@ -1934,30 +2144,34 @@ function openBeside(tab) {
 export const newChatDefaults = () => pref('newChatDefaults', {});
 export const recentFolders = () => L.recentFolders(pref('recentFolders', []), app.history, app.home);
 
+/** The terminal asks Claude Code's own trust question; chat mode never does, so Yeacrew asks once per folder. */
+export async function folderOk(cwd, { away = false, force = false } = {}) {
+  const okayed = pref('okayedFolders', []);
+  if (!L.folderNeedsOk(cwd, app.home, app.projects.map((p) => p.root), okayed)) return true;
+  if (away && !force) throw new NeedsOk(`${L.tildePath(cwd, app.home)} is not one of your projects. Claude will be able to read, and as its permissions allow change, the files in it. Do you trust this folder?`);
+  const ok = force || await ask({
+    kind: 'confirm',
+    title: 'Work in this folder?',
+    message: `${L.tildePath(cwd, app.home)} is not one of your projects. Claude can read the files in it and — as your permission mode allows — change them and run commands there. Only continue if you trust this folder.`,
+    confirm: 'Yes, I trust this folder',
+  });
+  if (ok) setPref('okayedFolders', [...okayed, cwd]);
+  return !!ok;
+}
+
 /**
  * Start a session in any folder, linked to no project (it shows as "unlinked" and can be linked to a role later).
  * setup: { cwd, name, system, first, files, view, opts: { model, effort, mode, addDirs } }
  */
 export async function startLooseChat(setup) {
-  const cwd = (setup.cwd ?? '').trim().replace(/\/+$/, '') || app.home;
+  const cwd = L.trimFolder((setup.cwd ?? '').trim()) || app.home;
   const info = await invoke('file_info', { path: cwd });
   if (!info.exists || !info.isDir) {
     toast(`Not a folder: ${cwd}`, true);
     return false;
   }
   const view = setup.view ?? app.sessionView;
-  // the terminal asks Claude Code's own trust question; chat mode never does, so ORCA asks once
-  const okayed = pref('okayedFolders', []);
-  if (view === 'chat' && L.folderNeedsOk(cwd, app.home, app.projects.map((p) => p.root), okayed)) {
-    const ok = await ask({
-      kind: 'confirm',
-      title: 'Work in this folder?',
-      message: `${L.tildePath(cwd, app.home)} is not one of your projects. Claude can read the files in it and — as your permission mode allows — change them and run commands there. Only continue if you trust this folder.`,
-      confirm: 'Yes, I trust this folder',
-    });
-    if (!ok) return false;
-    setPref('okayedFolders', [...okayed, cwd]);
-  }
+  if (view === 'chat' && !(await folderOk(cwd, setup))) return false;
   const opts = Object.fromEntries(Object.entries(setup.opts ?? {}).filter(([, v]) => (Array.isArray(v) ? v.length : v)));
   const name = (setup.name ?? '').trim();
   // started inside one of a project's roles: the role's own setup (instructions, model, handoffs) applies
@@ -1977,7 +2191,7 @@ export async function startLooseChat(setup) {
     sessionId,
     cwd,
     args: L.looseChatArgs(sessionId, { name, system: setup.system, opts }, app.permMode),
-    title: name || cwd.split('/').filter(Boolean).pop() || 'New chat',
+    title: name || L.baseName(cwd) || 'New chat',
     view,
     opts,
     exited: false,
@@ -1995,6 +2209,7 @@ export async function startLooseChat(setup) {
   setPref('newChatDefaults', { cwd, model: opts.model ?? '', effort: opts.effort ?? '', mode: opts.mode ?? '', provider: setup.provider || '', view, where: setup.where ?? newChatDefaults().where ?? 'tab' });
   const hadCurrent = !!currentTab();
   app.tabs.push(tab);
+  if (setup.away) return sessionId;
   if (setup.where === 'beside' && hadCurrent) openBeside(tab);
   else if (app.page === 'split') {
     // "new tab" while split: use a free pane if there is one, else leave the split and show it
@@ -2092,7 +2307,12 @@ export async function setLook(kind, id, patch) {
 /** The look on screen: { theme (null = the app's), accent (css), colour (for tabs and the sidebar) }. */
 const finish = (levels) => {
   const l = L.resolveLook(levels);
-  return { theme: l.theme ?? undefined, accent: l.accent || L.THEME_ACCENT, colour: L.lookColour(l) };
+  // accent is used inside the look's own theme, colour on the app's: each in the shade readable there
+  return {
+    theme: l.theme ?? undefined,
+    accent: L.accentShade(l.accent, l.theme ? L.isDark(l.theme) : app.dark) || L.THEME_ACCENT,
+    colour: L.accentShade(L.lookColour(l), app.dark),
+  };
 };
 export const projectLook = (project) => finish([projectOwn(project)]);
 export const roleLook = (project, node) => finish([node && ownLook('role', node.id), projectOwn(project)]);

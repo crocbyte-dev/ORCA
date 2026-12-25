@@ -52,7 +52,7 @@
     display: flex;
     align-items: center;
     gap: 5px;
-    font-size: 11px;
+    font-size: var(--t-xs);
     color: var(--muted);
   }
   .sw {
@@ -87,8 +87,8 @@
     align-items: center;
   }
   .col:hover {
-    background: var(--surface-3);
-    border-radius: 4px;
+    background: var(--hover);
+    border-radius: var(--r-s);
   }
   .stack {
     width: 14px;
@@ -102,17 +102,17 @@
     min-height: 2px;
   }
   .stack > .seg:first-child {
-    border-radius: 4px 4px 0 0;
+    border-radius: var(--r-s) var(--r-s) 0 0;
   }
   .val {
     position: absolute;
-    font: 10px var(--mono);
+    font: var(--t-xs) var(--mono);
     color: var(--fg-2);
   }
   .day {
     position: absolute;
     bottom: 1px;
-    font-size: 10px;
+    font-size: var(--t-xs);
     color: var(--muted);
   }
   .day.now {
@@ -130,7 +130,7 @@
     position: absolute;
     right: 2px;
     top: -14px;
-    font-size: 10px;
+    font-size: var(--t-xs);
     color: var(--muted);
   }
   .tip {
@@ -138,11 +138,11 @@
     bottom: calc(100% - 6px);
     z-index: 3;
     white-space: nowrap;
-    font-size: 11px;
+    font-size: var(--t-xs);
     line-height: 1.4;
     background: var(--surface-2);
     border: 1px solid var(--line-2);
-    border-radius: 6px;
+    border-radius: var(--r-s);
     padding: 5px 7px;
     box-shadow: var(--shadow);
   }

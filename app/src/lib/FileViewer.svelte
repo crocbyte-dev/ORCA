@@ -1,4 +1,5 @@
 <script>
+  import { baseName } from './logic.js';
   // File viewer: Markdown (formatted or raw), PDF, images and text. Opens from file paths in chats (tool
   // cards, links, `code`), attachment chips and the chat box's file button. Anything it can't show gets a
   // clear message and "Open with system app" instead of breaking.
@@ -8,6 +9,7 @@
   import { bytes as fmtBytes } from './logic.js';
   import { filePathOf } from './chatlogic.js';
   import Icon from './Icon.svelte';
+  import { slide } from './motion.js';
   import PdfView from './PdfView.svelte';
 
   const TEXT_MAX = 2 * 1024 * 1024; // characters shown of a text file
@@ -18,7 +20,7 @@
   let url = '';
 
   const path = $derived(app.viewer?.path ?? '');
-  const name = $derived(path.split('/').pop());
+  const name = $derived(baseName(path));
   const ext = $derived((name.match(/\.([^.]+)$/)?.[1] ?? '').toLowerCase());
 
   function kindOf(e) {
@@ -50,7 +52,7 @@
           state = { ...state, loading: false, size: buf.length, url };
         } else {
           const head = buf.subarray(0, 8000);
-          if (head.includes(0)) throw new Error(`ORCA can't show this kind of file (.${ext || 'binary'}).`);
+          if (head.includes(0)) throw new Error(`Yeacrew can't show this kind of file (.${ext || 'binary'}).`);
           let text = new TextDecoder('utf-8', { fatal: false }).decode(buf);
           const cut = text.length > TEXT_MAX;
           if (cut) text = text.slice(0, TEXT_MAX);
@@ -99,7 +101,7 @@
     if (!a) return;
     e.preventDefault();
     const href = a.getAttribute('href') ?? '';
-    const dir = path.slice(0, path.lastIndexOf('/'));
+    const dir = path.slice(0, Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')));
     const local = filePathOf(href) ?? (/^[^:#?]+\.[A-Za-z0-9]{1,8}$/.test(href) ? `${dir}/${href.replace(/^\.\//, '')}` : null);
     if (local) openFile(local);
     else if (/^https?:/.test(href)) invoke('clipboard_copy', { text: href }).then(() => toast('Web link copied — paste it in your browser.'));
@@ -116,7 +118,7 @@
       {#if state.size}<span class="muted small mono">{fmtBytes(state.size)}</span>{/if}
       <span class="spacer"></span>
       {#if state.kind === 'md' && !state.error}
-        <div class="seg small-seg" role="group" aria-label="Markdown view">
+        <div class="seg small-seg" use:slide role="group" aria-label="Markdown view">
           <button class:on={!raw} disabled={state.text.length > MD_MAX} title={state.text.length > MD_MAX ? 'Too big to format — shown raw' : ''} onclick={() => (raw = false)}>Formatted</button>
           <button class:on={raw} onclick={() => (raw = true)}>Raw</button>
         </div>
@@ -161,8 +163,8 @@
     z-index: 61;
     display: flex;
     flex-direction: column;
-    border-radius: 14px;
-    background: var(--surface);
+    border-radius: var(--r-l);
+    background: var(--surface-2);
     border: 1px solid var(--line-2);
     box-shadow: var(--shadow);
     overflow: hidden;
@@ -179,13 +181,13 @@
     min-width: 0;
   }
   .small {
-    font-size: 11.5px;
+    font-size: var(--t-s);
   }
   .spacer {
     flex: 1;
   }
   .small-seg button {
-    font-size: 11.5px;
+    font-size: var(--t-s);
     padding: 3px 9px;
   }
   .content {
@@ -223,7 +225,7 @@
   .txt {
     margin: 0;
     padding: 16px 20px;
-    font: 12.5px/1.55 var(--mono);
+    font: var(--t-m)/1.55 var(--mono);
     white-space: pre-wrap;
     word-break: break-word;
     color: var(--fg-2);
@@ -235,7 +237,7 @@
     padding: 22px 28px 40px;
     box-sizing: border-box;
     line-height: 1.65;
-    font-size: 14px;
+    font-size: var(--t-l);
     word-break: break-word;
   }
   .md :global(h1),
@@ -246,26 +248,26 @@
     line-height: 1.3;
   }
   .md :global(h1) {
-    font-size: 22px;
+    font-size: var(--t-xl);
   }
   .md :global(h2) {
-    font-size: 18px;
+    font-size: var(--t-xl);
     border-bottom: 1px solid var(--line);
     padding-bottom: 4px;
   }
   .md :global(h3) {
-    font-size: 15px;
+    font-size: var(--t-l);
   }
   .md :global(code) {
-    font: 12.5px var(--mono);
+    font: var(--t-m) var(--mono);
     background: var(--surface-3);
     padding: 1px 5px;
-    border-radius: 4px;
+    border-radius: var(--r-s);
   }
   .md :global(pre) {
     background: var(--surface);
     border: 1px solid var(--line-2);
-    border-radius: 8px;
+    border-radius: var(--r-m);
     padding: 10px 12px;
     overflow-x: auto;
   }

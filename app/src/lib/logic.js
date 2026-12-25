@@ -141,7 +141,7 @@ export function paste(text) {
 }
 
 export function roleMessage(nodeLabel, role) {
-  return `Your role in this project (Agentic Sandbox node "${nodeLabel}"):\n\n${role.trim()}\n\nFollow this role from now on. Reply with one short line to confirm.`;
+  return `Your role in this project (Yeacrew role "${nodeLabel}"):\n\n${role.trim()}\n\nFollow this role from now on. Reply with one short line to confirm.`;
 }
 
 /** Message typed into an existing chat to give it a role, wrapped as one bracketed paste. */
@@ -175,7 +175,7 @@ export function budgetLeftLine(b) {
 
 export function handoffInfo(nodeLabel, outgoing, incoming) {
   if (!outgoing.length && !incoming.length) return '';
-  const lines = [`Handoffs (Agentic Sandbox): you are the "${nodeLabel}" node; other Claude sessions in this project work alongside you.`];
+  const lines = [`Handoffs (Yeacrew): you are the "${nodeLabel}" node; other Claude sessions in this project work alongside you.`];
   for (const o of outgoing)
     lines.push(`- When you finish work meant for "${o.toLabel}", append a short note to ${o.path} starting with a line "## <YYYY-MM-DD HH:MM UTC> · from ${nodeLabel}" (what you did, files changed, what they should do next). Never overwrite earlier notes.`);
   if (outgoing.length) lines.push(`- ${BRIEF_HOW}`, `- ${APPEND_HOW}`);
@@ -474,60 +474,6 @@ export const SHORTCUTS = [
   ['Ctrl+Shift+N', 'New chat: start a session in any folder, no project needed'],
 ];
 
-// ---------- project templates ----------
-
-const preset = (name) => AGENT_PRESETS.find((p) => p.name === name);
-
-/** One-click project setups. Roles and subagents are starting points — edit them afterwards. */
-export const TEMPLATES = [
-  {
-    id: 'build-test',
-    name: 'Build & test',
-    description: 'Main plans and decides, Dev builds, Test only tests and reports back.',
-    nodes: [
-      { label: 'Main', role: 'You are the MAIN chat for this project: you plan, make decisions and review results. You do not write code yourself; you hand concrete tasks to Dev with a handoff note.', agents: [] },
-      { label: 'Dev', role: 'You are the DEV chat: you build what Main asks. When a task is done, write a handoff note for Test saying what changed and what to test. Do not commit.', agents: ['searcher'] },
-      { label: 'Test', role: 'You are the TEST chat: you only write and run tests and report results. Never edit app code. Report failures to Dev and a summary to Main with handoff notes.', agents: ['test-runner', 'log-reader'] },
-    ],
-    links: [['Main', 'Dev'], ['Dev', 'Test'], ['Test', 'Dev'], ['Test', 'Main']],
-  },
-  {
-    id: 'build-review',
-    name: 'Builder + reviewer',
-    description: 'Dev builds, Review checks each change for bugs and sends findings back.',
-    nodes: [
-      { label: 'Dev', role: 'You are the DEV chat: you build features and fix what Review reports. After each change, write a handoff note for Review listing the files changed.', agents: ['searcher'] },
-      { label: 'Review', role: 'You are the REVIEW chat: you read changes and report real bugs with file:line and why. You never edit files. Send findings to Dev as handoff notes.', agents: [] },
-    ],
-    links: [['Dev', 'Review'], ['Review', 'Dev']],
-  },
-  {
-    id: 'research-write',
-    name: 'Research & write',
-    description: 'Research gathers facts and sources, Writer turns them into the final text.',
-    nodes: [
-      { label: 'Research', role: 'You are the RESEARCH chat: find facts and sources, check them, and hand a structured summary (claims + sources) to Writer. Do not write the final piece.', agents: [] },
-      { label: 'Writer', role: 'You are the WRITER chat: turn the research notes you receive into the final text. Ask Research for anything missing with a handoff note.', agents: [] },
-    ],
-    links: [['Research', 'Writer'], ['Writer', 'Research']],
-  },
-];
-
-/**
- * Where a template's nodes go on a canvas that may already have nodes: a new row below them.
- * Returns [{ x, y }] per template node.
- */
-export function templatePositions(template, existingPositions) {
-  const ys = Object.values(existingPositions ?? {}).map((p) => p.y);
-  const top = ys.length ? Math.max(...ys) + NODE_H + 40 + (CHATS_SHOWN + 1) * CHAT_H : 60;
-  return template.nodes.map((_, i) => ({ x: 40 + i * 300, y: top }));
-}
-
-/** The template's subagents for one node, as full definitions. */
-export function templateAgents(node) {
-  return node.agents.map((n) => ({ ...preset(n), tools: [...preset(n).tools] }));
-}
-
 // ---------- auto-deliver ----------
 
 /**
@@ -553,7 +499,7 @@ export function autoDeliverLinks(links, ctx) {
 export function budgetPrompt(nodeLabel, budget, weight, hasSubagents, hasOutgoing) {
   if (!budget) return '';
   const lines = [
-    `Token budget (Agentic Sandbox): the "${nodeLabel}" node has a daily budget of about ${fmtTokens(budget.dailyTokens)} tokens ` +
+    `Token budget (Yeacrew): the "${nodeLabel}" node has a daily budget of about ${fmtTokens(budget.dailyTokens)} tokens ` +
       `(new input + cache writes + output, plus cache reads counted at ${Math.round(weight * 100)}%). ` +
       (budget.mode === 'block' ? 'At 100% you will be stopped.' : 'Going over is allowed but should be rare.'),
     '- Work to fit it: keep replies short, read only the parts of files you need, avoid repeating large outputs.',
@@ -608,12 +554,25 @@ export function trustPromptKind(screen) {
   return flat.includes('thisisyourhomefolder') ? 'home' : 'folder';
 }
 
-const norm = (p) => (p ?? '').replace(/\/+$/, '');
+// ---------- paths (Linux "/a/b", Windows "E:\a\b") ----------
+export const isWinPath = (p) => /^[A-Za-z]:([\\/]|$)/.test(p ?? '');
+export const isAbsPath = (p) => !!p && (p.startsWith('/') || isWinPath(p));
+/** Without slashes at the end; a drive's top folder keeps its one ("E:\"). */
+export function trimFolder(p) {
+  if (!isWinPath(p)) return (p ?? '').replace(/\/+$/, '');
+  const t = p.replace(/[\\/]+$/, '');
+  return t.length === 2 ? t + '\\' : t;
+}
+/** Last part of a path: "app" for "/x/app/" and "E:\x\app". */
+export const baseName = (p) => (p ?? '').split(isWinPath(p) ? /[\\/]/ : '/').filter(Boolean).pop() ?? '';
+/** For comparing: Windows ignores case and takes both slashes. */
+const pathKey = (p) => (isWinPath(p) ? trimFolder(p).replaceAll('\\', '/').replace(/\/$/, '').toLowerCase() : trimFolder(p));
+const norm = trimFolder;
 
 /** Is `cwd` one of the project folders (or inside one)? */
 export function inProject(cwd, roots) {
-  const c = norm(cwd);
-  return roots.some((r) => c === norm(r) || c.startsWith(norm(r) + '/'));
+  const c = pathKey(cwd);
+  return roots.some((r) => c === pathKey(r) || c.startsWith(pathKey(r) + '/'));
 }
 
 /**
@@ -649,22 +608,78 @@ export function yesSelected(redraw) {
   return stripAnsi(redraw).replace(/\s+/g, '').toLowerCase().includes('❯yes,itrustthisfolder');
 }
 
-// ---------- ORCA: colours, status, board, tiles, auto-talk ----------
+// ---------- Yeacrew: colours, status, board, tiles, auto-talk ----------
 
-/** Project accent choices (default first). Chosen to stay readable on the dark board. */
-export const ACCENTS = ['#a78bfa', '#60a5fa', '#2dd4bf', '#4ade80', '#facc15', '#fb923c', '#f472b6', '#e879f9'];
+/**
+ * Colours for projects, roles and chats: [shown on dark, shown on light]. They keep clear of the three colours that
+ * mean something: orange (needs you), green (working) and red (error). The dark one is what gets saved.
+ */
+export const COLOURS = [
+  ['#ab98f5', '#6246c9'], // violet
+  ['#7da9fb', '#2a5fc4'], // blue
+  ['#5fc3e0', '#0b7191'], // cyan
+  ['#b9c46e', '#5f6a16'], // moss
+  ['#d3c3a1', '#75603a'], // sand
+  ['#e6a08f', '#9c4a35'], // clay
+  ['#f08db8', '#b02c6a'], // pink
+  ['#d68cf0', '#8c33ac'], // magenta
+];
+export const ACCENTS = COLOURS.map((c) => c[0]);
+// colours saved before 1.12, same order as COLOURS
+const OLD_ACCENTS = ['#a78bfa', '#60a5fa', '#2dd4bf', '#4ade80', '#facc15', '#fb923c', '#f472b6', '#e879f9'];
+/** A saved colour as one of today's choices (older ones move to their neighbour); own colours stay as they are. */
+export function modernAccent(c) {
+  const i = OLD_ACCENTS.indexOf(c?.toLowerCase?.());
+  return i < 0 ? c : ACCENTS[i];
+}
+const lum = (hex) => {
+  const v = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((x) => (x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+};
+/** Contrast between two #rrggbb colours (1–21). */
+export const contrast = (a, b) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05);
+/** The shade of a saved colour that is readable in a dark / light theme. */
+export function accentShade(c, dark = true) {
+  if (!/^#[0-9a-f]{6}$/i.test(c ?? '')) return c;
+  const m = modernAccent(c);
+  const pair = COLOURS.find((x) => x[0] === m);
+  if (pair) return pair[dark ? 0 : 1];
+  // an own colour: move it towards white / black until text and dots in it can be read
+  let v = [1, 3, 5].map((i) => parseInt(m.slice(i, i + 2), 16));
+  const hex = () => '#' + v.map((x) => Math.round(x).toString(16).padStart(2, '0')).join('');
+  for (let k = 0; k < 30 && contrast(hex(), dark ? '#26232b' : '#ffffff') < 4.5; k++) v = v.map((x) => x + ((dark ? 255 : 0) - x) * 0.08);
+  return hex();
+}
 /** No colour chosen = the theme's own accent. */
 export const THEME_ACCENT = 'var(--theme-accent)';
 export const accentOf = (project) => project?.accent || THEME_ACCENT;
 
 // ---------- themes ----------
 export const THEMES = [
-  { id: 'midnight', name: 'Midnight', note: 'deep navy, violet glow', dark: true, swatch: ['#07090d', '#0d1117', '#a78bfa'] },
-  { id: 'graphite', name: 'Graphite', note: 'neutral grey, blue', dark: true, swatch: ['#0b0b0d', '#151518', '#7aa2ff'] },
+  { id: 'soft', name: 'Soft dark', note: 'warm grey, easy on the eyes', dark: true, swatch: ['#26232b', '#1b191f', '#ab98f5'] },
+  { id: 'soft-light', name: 'Soft light', note: 'for bright rooms', dark: false, swatch: ['#ffffff', '#eceaf0', '#6246c9'] },
+  { id: 'midnight', name: 'Midnight', note: 'deep navy', dark: true, swatch: ['#07090d', '#0d1117', '#a78bfa'] },
+  { id: 'graphite', name: 'Graphite', note: 'neutral grey', dark: true, swatch: ['#0b0b0d', '#151518', '#7aa2ff'] },
   { id: 'abyss', name: 'Abyss', note: 'deep sea teal', dark: true, swatch: ['#02100f', '#061b1d', '#2dd4bf'] },
-  { id: 'nebula', name: 'Nebula', note: 'dark purple, magenta', dark: true, swatch: ['#0c0714', '#150d22', '#e879f9'] },
-  { id: 'daylight', name: 'Daylight', note: 'light, for bright rooms', dark: false, swatch: ['#eef0f4', '#f7f7f9', '#7c5cf0'] },
+  { id: 'nebula', name: 'Nebula', note: 'dark purple', dark: true, swatch: ['#0c0714', '#150d22', '#e879f9'] },
+  { id: 'daylight', name: 'Daylight', note: 'cool white', dark: false, swatch: ['#eef0f4', '#f7f7f9', '#7c5cf0'] },
 ];
+export const isDark = (theme) => THEMES.find((t) => t.id === theme)?.dark ?? true;
+
+// ---------- fonts ----------
+/** The font choices: head = titles, body = everything else. Code always uses JetBrains Mono. */
+export const FONTS = [
+  { id: 'character', name: 'Characterful', head: "'Bricolage Grotesque Variable'", body: "'Figtree Variable'", weight: 650, note: 'Bricolage Grotesque + Figtree' },
+  { id: 'rounded', name: 'Rounded', head: "'Nunito Variable'", body: "'Nunito Variable'", weight: 750, note: 'Nunito' },
+  { id: 'reading', name: 'Easy reading', head: "'Atkinson Hyperlegible Next Variable'", body: "'Atkinson Hyperlegible Next Variable'", weight: 680, note: 'Atkinson Hyperlegible' },
+  { id: 'clean', name: 'Clean', head: "'Funnel Display Variable'", body: "'Hanken Grotesk Variable'", weight: 620, note: 'Funnel Display + Hanken Grotesk' },
+  { id: 'technical', name: 'Technical', head: "'Saira Semi Condensed'", body: "'IBM Plex Sans Variable'", weight: 600, note: 'Saira + IBM Plex Sans' },
+  { id: 'inter', name: 'Classic', head: "'Inter Variable'", body: "'Inter Variable'", weight: 650, note: 'Inter, as before 1.12' },
+  { id: 'system', name: 'System', head: 'system-ui', body: 'system-ui', weight: 650, note: 'same as your computer' },
+];
+export const fontOf = (id) => FONTS.find((f) => f.id === id) ?? FONTS[0];
+/** Chat text sizes: [scale, name] */
+export const TEXT_SIZES = [[0.92, 'Small'], [1, 'Normal'], [1.14, 'Large'], [1.3, 'Extra large']];
 
 /**
  * How something looks, from its own setting outwards: chat → role → project → (app). levels = [{ accent, theme }],
@@ -700,25 +715,27 @@ export function migrateTheme(t) {
   return THEMES.some((x) => x.id === t) ? t : 'system';
 }
 
-/** The theme actually shown: 'system' follows the OS (Daylight when it's light, else Midnight). */
+/** The theme actually shown: 'system' follows the OS (Soft light when it's light, else Soft dark). */
 export function resolveTheme(t, osLight) {
   const m = migrateTheme(t);
-  return m === 'system' ? (osLight ? 'daylight' : 'midnight') : m;
+  return m === 'system' ? (osLight ? 'soft-light' : 'soft') : m;
 }
 
 /**
- * Board status of a role — the border colour. 'working' (green) · 'waiting' (orange: idle, or asking you
- * something) · 'attention' (red: blocked by its budget, or its session ended with an error) · 'off' (grey).
- * s: { live: 'busy'|'idle'|null, blocked, asking, crashed }
+ * Board status of a role — its border and its character. 'working' (green) · 'waiting' (orange: it needs you — it asks
+ * something or replied and you have not looked yet) · 'attention' (red: blocked by its budget, or its session ended
+ * with an error) · 'idle' (open, nothing to do) · 'off' (not running).
+ * s: { live: 'busy'|'idle'|null, blocked, asking, crashed, replied }
  */
 export function boardStatus(s) {
   if (s.blocked || s.crashed) return 'attention';
-  if (s.live === 'busy' && !s.asking) return 'working';
-  if (s.live || s.asking) return 'waiting';
+  if (s.asking) return 'waiting';
+  if (s.live === 'busy') return 'working';
+  if (s.live) return s.replied ? 'waiting' : 'idle';
   return 'off';
 }
-export const STATUS_COLOR = { working: '#32d74b', waiting: '#ff9f0a', attention: '#ff453a', off: '#5b6574' };
-export const STATUS_LABEL = { working: 'working', waiting: 'waiting for you', attention: 'needs attention', off: 'not running' };
+export const STATUS_COLOR = { working: 'var(--ok)', waiting: 'var(--attn)', attention: 'var(--err)', idle: 'var(--line-2)', off: 'var(--line-2)' };
+export const STATUS_LABEL = { working: 'Working', waiting: 'Needs you', attention: 'Stopped', idle: 'Ready', off: 'Not running' };
 
 /**
  * Roles in flow order: start from roles nobody hands off to (in creation order), follow links breadth-first;
@@ -790,7 +807,7 @@ export function linkGeometry(a, b, gap = 6, side = 0) {
   };
 }
 
-export const BAR = { w: 260, h: 40 };
+export const BAR = { w: 260, h: 48 };
 export const WIN = { w: 540, h: 380 };
 
 /** Default spot for a role that was never placed on the Board: a loose grid. */
@@ -799,7 +816,7 @@ export function boardPos(i) {
 }
 
 /**
- * Is the session showing a question right now (permission prompt, a choice, y/n)? ORCA then never types
+ * Is the session showing a question right now (permission prompt, a choice, y/n)? Yeacrew then never types
  * into it — keys would answer the question. `screen` = recent terminal output.
  */
 export function looksLikeQuestion(screen) {
@@ -817,11 +834,13 @@ export function looksLikeQuestion(screen) {
 /** Auto-talk defaults and the gate every automatic action passes. A round = one automatic delivery (handoff or team post). */
 export const AUTOTALK = { maxRounds: 30, tokenCap: 100_000 };
 
-/** at: { on, paused, rounds, maxRounds, tokenCap, tokenStart }; used = project tokens now. */
+/** at: { on, paused, rounds, maxRounds, tokenCap, tokenStart, daily }; used = the project's tokens today.
+ *  daily (crews) takes the place of tokenCap: the limit is for the whole day, however often it is started. */
 export function autoTalkGate(at, used) {
   if (!at?.on) return { ok: false, reason: 'off' };
   if (at.paused) return { ok: false, reason: 'paused' };
   if (at.rounds >= at.maxRounds) return { ok: false, reason: 'rounds' };
+  if (at.daily) return used >= at.daily ? { ok: false, reason: 'day' } : { ok: true, reason: '' };
   if (used - at.tokenStart >= at.tokenCap) return { ok: false, reason: 'tokens' };
   return { ok: true, reason: '' };
 }
@@ -898,7 +917,7 @@ export function teamPrompt(node, index, channelPath) {
   const names = Array.from({ length: size }, (_, i) => memberName(node, i));
   const lead = names[0];
   const post = `append to ${channelPath} (never overwrite it) an entry that starts with a line "## <YYYY-MM-DD HH:MM UTC> · from ${me}", then your message (use ### or smaller for headings inside it)`;
-  const lines = [`Team (ORCA): the "${node.label}" role is a team of ${size} Claude sessions: ${names.join(', ')}. You are ${me}${index === 0 ? ', the team lead' : `; ${lead} leads`}.`];
+  const lines = [`Team (Yeacrew): the "${node.label}" role is a team of ${size} Claude sessions: ${names.join(', ')}. You are ${me}${index === 0 ? ', the team lead' : `; ${lead} leads`}.`];
   if (index === 0)
     lines.push(
       `- Split the role's work between yourself and your teammates. To give them tasks or reply, ${post}. Address teammates by name.`,
@@ -951,7 +970,7 @@ export function parseStamp(time) {
   if (!time) return null;
   const m = time.match(/(\d{4}-\d{2}-\d{2})[ T](\d{1,2}:\d{2}(?::\d{2})?)\s*(UTC|Z|[+-]\d{2}:?\d{2})?/i);
   if (!m) return null;
-  // no zone written: agents take the time from `date -u`, so read it as UTC (ORCA's own notes say UTC too)
+  // no zone written: agents take the time from `date -u`, so read it as UTC (Yeacrew's own notes say UTC too)
   const tz = !m[3] || /utc|z/i.test(m[3]) ? 'Z' : m[3].length === 5 ? `${m[3].slice(0, 3)}:${m[3].slice(3)}` : m[3];
   const ms = Date.parse(`${m[1]}T${m[2].length === 4 ? '0' + m[2] : m[2]}${tz}`);
   return Number.isNaN(ms) ? null : ms;
@@ -1002,10 +1021,10 @@ export function askLeadMessage(me, channelPath, outgoing, left = '') {
 // ---------- conversation: everything the sessions said to each other ----------
 /**
  * conv: { links: [{ id, from, to, text, delivered }], teams: [{ nodeId, text }] } → items sorted by time.
- * seen(key) gives the time ORCA first saw an entry (for headings without a readable time).
+ * seen(key) gives the time Yeacrew first saw an entry (for headings without a readable time).
  */
 export function conversationItems(conv, labelOf, seen = () => null, isLive = () => false) {
-  // Order: when ORCA first saw an entry (agents write their own heading times, often without a time zone);
+  // Order: when Yeacrew first saw an entry (agents write their own heading times, often without a time zone);
   // entries first seen in the same read keep heading-time order, then file order.
   const items = [];
   // files are append-only, so inside one file time never goes backwards (a wrong heading can't jump ahead)
@@ -1081,7 +1100,7 @@ export function uriListToPaths(text) {
   if (!lines.length || !lines.every((l) => l.startsWith('file://'))) return null;
   return lines.map((l) => {
     try {
-      return decodeURIComponent(new URL(l).pathname);
+      return decodeURIComponent(new URL(l).pathname).replace(/^\/(?=[A-Za-z]:\/)/, '');
     } catch {
       return decodeURIComponent(l.replace(/^file:\/\//, ''));
     }
@@ -1090,14 +1109,14 @@ export function uriListToPaths(text) {
 
 /** Paths as typed text for Claude Code: plain when safe, otherwise single-quoted; space-separated, trailing space. */
 export function attachText(paths) {
-  const q = (p) => (/^[\w./~+@%:,=-]+$/.test(p) ? p : `'${p.replaceAll("'", "'\\''")}'`);
+  const q = (p) => isWinPath(p) ? (/\s|'/.test(p) ? `"${p}"` : p) : (/^[\w./~+@%:,=-]+$/.test(p) ? p : `'${p.replaceAll("'", "'\\''")}'`);
   return paths.length ? paths.map(q).join(' ') + ' ' : '';
 }
 
 // ---------- swimlanes ----------
 /** One-line title for a lane card: the first real line of the body, markdown stripped. */
 export function cardTitle(body, max = 90) {
-  const line = (body ?? '').split('\n').map((l) => l.replace(/^#+\s*|^[-*•]\s*|\*\*|`/g, '').trim()).find(Boolean) ?? '';
+  const line = (body ?? '').split('\n').map((l) => l.replace(/^#+\s*|^[-*•]\s+|\*\*|`/g, '').trim()).find(Boolean) ?? '';
   return line.length > max ? line.slice(0, max - 1) + '…' : line;
 }
 
@@ -1115,7 +1134,7 @@ export function utcStamp(d = new Date()) {
   return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())} UTC`;
 }
 
-/** Agents can't see the clock: every protocol message ORCA types ends with the current time. */
+/** Agents can't see the clock: every protocol message Yeacrew types ends with the current time. */
 export function withNow(text, d = new Date()) {
   return `${text}\n\n(Time now: ${utcStamp(d)} — use it in "## …" headings.)`;
 }
@@ -1383,7 +1402,8 @@ export function optArgs(opts, defMode = 'default') {
   if (o.model) a.push('--model', o.model);
   if (o.effort) a.push('--effort', o.effort);
   const mode = o.mode || defMode;
-  if (mode && mode !== 'default') a.push('--permission-mode', mode);
+  // always said out loud: without it Claude Code's terminal picks its own default, which can be 'auto'
+  a.push('--permission-mode', mode || 'default');
   for (const d of o.addDirs ?? []) if (d) a.push('--add-dir', d);
   return a;
 }
@@ -1407,12 +1427,12 @@ export function recentFolders(saved = [], history = [], home = '', max = 6) {
     if (n && !out.includes(n)) out.push(n);
   };
   saved.forEach(add);
-  [...history].sort((a, b) => (b.mtime ?? 0) - (a.mtime ?? 0)).forEach((h) => add(h.cwd));
+  [...history].sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0)).forEach((h) => add(h.cwd));
   add(home);
   return out.slice(0, max);
 }
 
-/** Chat mode never shows Claude Code's own "trust this folder?" question, so ORCA asks once for folders
+/** Chat mode never shows Claude Code's own "trust this folder?" question, so Yeacrew asks once for folders
  *  that are neither home nor inside a project (and not okayed before). */
 export function folderNeedsOk(cwd, home, roots = [], okayed = []) {
   const c = norm(cwd ?? '');
@@ -1422,7 +1442,7 @@ export function folderNeedsOk(cwd, home, roots = [], okayed = []) {
 }
 
 /** "~/x/y" for display. */
-export const tildePath = (p, home) => (home && p && (p === home || p.startsWith(home + '/')) ? '~' + p.slice(home.length) : p ?? '');
+export const tildePath = (p, home) => (home && p && (p === home || p.startsWith(home + '/') || (isWinPath(home) && p.startsWith(home + '\\'))) ? '~' + p.slice(home.length) : p ?? '');
 
 // ---------- 1.4: split view ----------
 export const LAYOUTS = ['one', 'cols', 'rows', 'grid'];
@@ -1574,6 +1594,25 @@ export function isNewer(a, b) {
   return false;
 }
 
+// ---------- 2.7.1: versions of one chat ----------
+/**
+ * Editing a sent message continues in a copy; the old chat stays as it was (h.replacedBy names the copy).
+ * → { into: { oldId: newest id }, earlier: { newest id: [old ids, latest first] } }
+ */
+export function chatVersions(history) {
+  const by = new Map(history.map((h) => [h.id, h]));
+  const into = {};
+  const earlier = {};
+  for (const h of history) {
+    const seen = new Set([h.id]);
+    let at = h;
+    while (at.replacedBy && by.has(at.replacedBy) && !seen.has(at.replacedBy)) seen.add((at = by.get(at.replacedBy)).id);
+    if (at !== h) (into[h.id] = at.id), (earlier[at.id] ??= []).push(h);
+  }
+  for (const id in earlier) earlier[id] = earlier[id].sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0)).map((h) => h.id);
+  return { into, earlier };
+}
+
 // ---------- 1.7: sidebar chat groups ----------
 /**
  * Chats (newest first) → groups for the sidebar: by 'folder' (where the chat ran) or by 'date'
@@ -1583,7 +1622,7 @@ export function groupChats(chats, mode = 'folder', { home = '', now = Date.now()
   const q = query.trim().toLowerCase();
   const list = [...chats]
     .filter((h) => !q || (h.title ?? '').toLowerCase().includes(q) || (h.cwd ?? '').toLowerCase().includes(q))
-    .sort((a, b) => (b.mtime ?? 0) - (a.mtime ?? 0));
+    .sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0));
   const groups = new Map();
   const add = (key, label, hint, h) => {
     if (!groups.has(key)) groups.set(key, { key, label, hint, items: [] });
@@ -1596,7 +1635,7 @@ export function groupChats(chats, mode = 'folder', { home = '', now = Date.now()
   const today = startOfDay(now);
   for (const h of list) {
     if (mode === 'date') {
-      const t = h.mtime ?? 0;
+      const t = h.lastAt ?? 0;
       if (t >= today) add('today', 'Today', '', h);
       else if (t >= today - 86400_000) add('yesterday', 'Yesterday', '', h);
       else if (t >= today - 6 * 86400_000) add('week', 'This week', '', h);
@@ -1605,7 +1644,7 @@ export function groupChats(chats, mode = 'folder', { home = '', now = Date.now()
       const c = norm(h.cwd ?? '');
       if (!c) add('', 'No folder', '', h);
       else if (c === norm(home)) add(c, '~ (home)', c, h);
-      else add(c, c.split('/').filter(Boolean).pop() ?? c, tildePath(c, home), h);
+      else add(c, baseName(c) || c, tildePath(c, home), h);
     }
   }
   return [...groups.values()];
@@ -1613,3 +1652,34 @@ export function groupChats(chats, mode = 'folder', { home = '', now = Date.now()
 
 /** First n of a group's items, unless it is expanded (or a filter is on). */
 export const shownChats = (items, expanded, n = 8) => (expanded ? items : items.slice(0, n));
+
+// ---------- 1.11: one readable line instead of a row of pills ----------
+/** What a permission mode means, as you would say it. */
+export const MODE_SAYS = {
+  default: 'asks first',
+  acceptEdits: 'edits without asking',
+  auto: 'approves safe steps itself',
+  plan: 'plans only',
+  bypassPermissions: 'Runs everything without asking',
+};
+
+/**
+ * A chat's settings as a short sentence: [{ key, text, tone }]. Model and permission are always said; everything
+ * else only when it differs from normal or needs attention. "Runs everything" is always first and always marked.
+ * `mode` is null while Claude Code has not said yet: then nothing is claimed about it.
+ */
+export function describeChat({ model = '', provider = '', effort = '', mode = null, ctx = null, budget = null } = {}) {
+  const out = [];
+  if (provider) out.push({ key: 'provider', text: provider, tone: 'accent' });
+  if (model) out.push({ key: 'model', text: model, tone: '' });
+  if (effort) out.push({ key: 'effort', text: `${effort} effort`, tone: '' });
+  if (mode !== null) {
+    const m = mode || 'default';
+    const seg = { key: 'mode', text: MODE_SAYS[m] ?? permLabel(m), tone: m === 'bypassPermissions' ? 'bad' : '' };
+    if (m === 'bypassPermissions') out.unshift(seg);
+    else out.push(seg);
+  }
+  if (ctx?.max && ctx.pct >= 0.7) out.push({ key: 'usage', text: `memory ${Math.round(ctx.pct * 100)}% full`, tone: ctx.pct >= 0.85 ? 'warn' : '' });
+  if (budget?.limit && budget.pct >= 0.7) out.push({ key: 'usage', text: `${Math.round(budget.pct * 100)}% of today's budget`, tone: budget.pct >= 1 ? 'bad' : 'warn' });
+  return out;
+}

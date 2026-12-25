@@ -42,27 +42,25 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    height: 22px;
-    padding: 0 7px;
-    border-radius: 6px;
-    font: 600 10.5px var(--mono);
+    height: 26px;
+    padding: 0 9px;
+    border-radius: var(--r-s);
+    font: 600 var(--t-xs) var(--sans);
     color: var(--fg-2);
-    border: 1px solid var(--line-2);
-    background: var(--surface-2);
+    background: transparent;
     overflow: hidden;
   }
   .seat.on {
     color: var(--fg);
-    border-color: color-mix(in srgb, var(--accent) 70%, transparent);
-    background: color-mix(in srgb, var(--accent) 16%, var(--surface-2));
+    background: var(--surface-3);
   }
   .seat .dot {
     width: 7px;
     height: 7px;
   }
   .lead {
-    color: var(--accent-fg);
-    font-size: 9px;
+    color: var(--muted);
+    font-size: var(--t-xs);
   }
   .bar {
     position: absolute;
@@ -75,7 +73,7 @@
   .fill {
     display: block;
     height: 100%;
-    background: var(--accent);
+    background: var(--fg-2);
   }
   .fill.warn {
     background: var(--warn);

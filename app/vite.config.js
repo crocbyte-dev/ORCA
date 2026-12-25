@@ -6,5 +6,6 @@ export default defineConfig({
   plugins: [svelte()],
   clearScreen: false,
   server: { port: 1430, strictPort: true },
-  build: { outDir: 'dist', target: 'es2021' },
+  // index.html = the Yeacrew window; phone.html = the page a paired phone gets (served by remote.rs)
+  build: { outDir: 'dist', target: 'es2021', rollupOptions: { input: ['index.html', 'phone.html'] } },
 });

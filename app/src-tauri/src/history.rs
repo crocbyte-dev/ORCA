@@ -22,8 +22,11 @@ pub struct SessionInfo {
     title_source: &'static str,
     cwd: Option<String>,
     first_ts: Option<String>,
-    /// last modification of the transcript, ms since epoch
-    mtime: u64,
+    /// when the last real message was written, ms since epoch (opening a chat also changes its file, so not the file's time)
+    last_at: u64,
+    /// the chat that continues this one: a sent message was edited, and nothing was written here since
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replaced_by: Option<String>,
     size: u64,
     /// real user prompts (not tool results, not slash-command noise)
     prompts: u32,
@@ -124,6 +127,20 @@ struct Parsed {
     replies: HashMap<String, (String, Tokens)>,
     days: BTreeMap<String, Tokens>,
     model: Option<String>,
+    /// time of the newest prompt or reply
+    last_ts: Option<String>,
+    /// (uuid, time) of every real prompt; a copy made by an edit keeps both
+    asked: Vec<(String, String)>,
+    /// the chats this one was copied from, oldest first
+    parents: Vec<String>,
+}
+
+impl Parsed {
+    fn seen_at(&mut self, ts: Option<&str>) {
+        if let Some(ts) = ts.filter(|t| self.last_ts.as_deref().is_none_or(|l| *t > l)) {
+            self.last_ts = Some(ts.to_owned());
+        }
+    }
 }
 
 #[derive(Default)]
@@ -172,6 +189,9 @@ fn record_usage(p: &mut Parsed, line: &[u8]) {
         return;
     }
     let Some(msg) = a.message else { return };
+    if msg.model.as_deref().is_none_or(|m| !m.starts_with('<')) {
+        p.seen_at(a.timestamp.as_deref());
+    }
     if let Some(m) = msg.model.as_deref().filter(|m| !m.starts_with('<')) {
         p.model = Some(m.to_owned()); // skip placeholders like "<synthetic>"
     }
@@ -208,6 +228,18 @@ fn parse_line(p: &mut Parsed, line: &[u8]) {
         }
     }
     let is_title = line.starts_with(br#"{"type":"custom-title""#) || line.starts_with(br#"{"type":"ai-title""#);
+    if line.starts_with(br#"{"type":"derived-from""#) {
+        if let Ok(v) = serde_json::from_slice::<serde_json::Value>(line) {
+            p.parents = v["sessions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|s| s["via"] == "fork")
+                .filter_map(|s| str_field(s, "id"))
+                .collect();
+        }
+        return;
+    }
     let maybe_user = f(r#""type":"user""#);
     if !(is_title || maybe_user || (want_meta && (f(r#""cwd":""#) || f(r#""timestamp":""#)))) {
         return;
@@ -225,6 +257,11 @@ fn parse_line(p: &mut Parsed, line: &[u8]) {
         Some("user") => {
             if let Some(t) = prompt_text(&v) {
                 p.prompts += 1;
+                let ts = str_field(&v, "timestamp");
+                p.seen_at(ts.as_deref());
+                if let (Some(id), Some(ts)) = (str_field(&v, "uuid"), ts) {
+                    p.asked.push((id, ts));
+                }
                 if p.first_prompt.is_none() {
                     p.first_prompt = Some(t.chars().take(120).collect());
                 }
@@ -260,8 +297,8 @@ fn sidecar_title(path: &Path) -> Option<String> {
 }
 
 fn scan(cache: &Cache) -> Vec<SessionInfo> {
-    match dirs::home_dir() {
-        Some(h) => scan_root(cache, &h.join(".claude/projects")),
+    match crate::chats::claude_dir() {
+        Some(c) => scan_root(cache, &c.join("projects")),
         None => vec![],
     }
 }
@@ -290,11 +327,11 @@ fn refresh(map: &mut HashMap<PathBuf, Parsed>, path: &Path) -> Option<(u64, u64)
     Some((size, mtime))
 }
 
-fn recent_days(p: &Parsed, from: &str, agent: Option<(String, Option<String>)>, out: &mut Vec<DayUsage>) {
+fn recent_days(p: &Parsed, days: &BTreeMap<String, Tokens>, from: &str, agent: Option<(String, Option<String>)>, out: &mut Vec<DayUsage>) {
     let (name, meta_model) = agent.map_or((None, None), |(n, m)| (Some(n), m));
     // the subagent's own meta file knows its model best; the transcript can hold other models' lines too
     let model = meta_model.or_else(|| p.model.clone());
-    for (day, t) in p.days.range(from.to_owned()..) {
+    for (day, t) in days.range(from.to_owned()..) {
         if *t != Tokens::default() {
             out.push(DayUsage { day: day.clone(), sub: name.is_some(), agent: name.clone(), model: model.clone(), tokens: *t });
         }
@@ -309,6 +346,51 @@ fn agent_info(transcript: &Path) -> (String, Option<String>) {
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
     let get = |k: &str| meta.as_ref().and_then(|v| v.get(k)).and_then(|a| a.as_str()).map(str::to_owned);
     (get("agentType").unwrap_or_else(|| "subagent".into()), get("model"))
+}
+
+fn millis(ts: &str) -> Option<u64> {
+    u64::try_from(chrono::DateTime::parse_from_rfc3339(ts).ok()?.timestamp_millis()).ok()
+}
+
+/// `new` was copied from `old`: true when it took over, i.e. nothing was asked in `old` after `new` went its own way.
+fn took_over(old: &Parsed, new: &Parsed) -> bool {
+    let Some((_, split)) = new.asked.iter().find(|(id, _)| !old.asked.iter().any(|(o, _)| o == id)) else {
+        return false; // nothing of its own yet
+    };
+    !old.asked.iter().any(|(_, ts)| ts >= split)
+}
+
+/// Older version -> the chat that continues it. Of several copies, the last used one.
+fn replaced(chats: &HashMap<String, &Parsed>) -> HashMap<String, String> {
+    let mut out: HashMap<String, String> = HashMap::new();
+    for (id, p) in chats {
+        // the nearest parent that still exists (one in between may be deleted)
+        let Some((old, from)) = p.parents.iter().rev().filter(|x| *x != id).find_map(|x| chats.get(x).map(|c| (x, c))) else { continue };
+        if !took_over(from, p) {
+            continue;
+        }
+        let better = out.get(old).is_none_or(|cur| (&p.last_ts, id) > (&chats[cur].last_ts, cur));
+        if better {
+            out.insert(old.clone(), id.clone());
+        }
+    }
+    out
+}
+
+/// Tokens per day without the replies that came along from an earlier version: those count there, where they were spent.
+fn own_days(p: &Parsed, id: &str, chats: &HashMap<String, &Parsed>) -> BTreeMap<String, Tokens> {
+    let from: Vec<&&Parsed> = p.parents.iter().filter(|x| *x != id).filter_map(|x| chats.get(x)).collect();
+    let mut days = p.days.clone();
+    if from.is_empty() {
+        return days;
+    }
+    // "@…" = a reply without an id: cannot be told apart, so it stays
+    for (_, (day, t)) in p.replies.iter().filter(|(k, _)| !k.starts_with('@') && from.iter().any(|o| o.replies.contains_key(*k))) {
+        if let Some(d) = days.get_mut(day) {
+            d.sub(*t);
+        }
+    }
+    days
 }
 
 fn scan_root(cache: &Cache, root: &Path) -> Vec<SessionInfo> {
@@ -343,12 +425,11 @@ fn scan_root(cache: &Cache, root: &Path) -> Vec<SessionInfo> {
         let mut usage = vec![];
         for sp in subs.get(&id).into_iter().flatten() {
             if refresh(&mut map, sp).is_some() && !map[sp].days.is_empty() {
-                recent_days(&map[sp], &from, Some(agent_info(sp)), &mut usage);
+                recent_days(&map[sp], &map[sp].days, &from, Some(agent_info(sp)), &mut usage);
             }
         }
         let Some((size, mtime)) = refresh(&mut map, &path) else { continue };
         let p = &map[&path];
-        recent_days(p, &from, None, &mut usage);
         let (title, title_source) = if let Some(t) = sidecar_title(&path).or(p.custom_title.clone()) {
             (t, "custom")
         } else if let Some(t) = p.ai_title.clone() {
@@ -362,9 +443,11 @@ fn scan_root(cache: &Cache, root: &Path) -> Vec<SessionInfo> {
             id,
             title,
             title_source,
-            cwd: p.cwd.clone(),
+            // a chat from the other system: this system's name for the same folder, if it is reachable
+            cwd: p.cwd.as_deref().map(|c| crate::paths::localize(c).unwrap_or_else(|| c.to_owned())),
             first_ts: p.first_ts.clone(),
-            mtime,
+            last_at: p.last_ts.as_deref().or(p.first_ts.as_deref()).and_then(millis).unwrap_or(mtime),
+            replaced_by: None,
             size,
             prompts: p.prompts,
             folder: path
@@ -375,7 +458,16 @@ fn scan_root(cache: &Cache, root: &Path) -> Vec<SessionInfo> {
             usage,
         });
     }
-    out.sort_by(|a, b| b.mtime.cmp(&a.mtime));
+    let by_id: HashMap<String, &Parsed> =
+        map.iter().filter_map(|(k, p)| Some((k.file_stem()?.to_str()?.to_owned(), p))).collect();
+    let replaced = replaced(&by_id);
+    for s in &mut out {
+        s.replaced_by = replaced.get(&s.id).cloned();
+        if let Some(p) = by_id.get(&s.id) {
+            recent_days(p, &own_days(p, &s.id, &by_id), &from, None, &mut s.usage);
+        }
+    }
+    out.sort_by(|a, b| b.last_at.cmp(&a.last_at));
     out
 }
 

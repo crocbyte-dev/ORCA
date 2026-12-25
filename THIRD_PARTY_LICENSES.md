@@ -1,15 +1,23 @@
 # Third-party licenses
 
-ORCA itself is MIT-licensed (see `LICENSE`). It is built from the open-source components below, each under its own license. This list covers what ships in the app (production dependencies); build tools are not included. Generated from `package.json` / `Cargo.lock` on 2026-12-22.
+Yeacrew itself is MIT-licensed (see `LICENSE`). It is built from the open-source components below, each under its own license. This list covers what ships in the app (production dependencies); build tools are not included. Generated from `package.json` / `Cargo.lock` on 2026-12-25.
 
-Notes: the MPL-2.0 Rust crates (cssparser, selectors, dtoa-short, option-ext) are used unmodified; their source is on crates.io. The fonts (Inter, JetBrains Mono) are under the SIL Open Font License 1.1. PDF viewing uses Mozilla pdf.js (Apache-2.0).
+Notes: the MPL-2.0 Rust crates (cssparser, selectors, dtoa-short, option-ext) are used unmodified; their source is on crates.io. The fonts (Bricolage Grotesque, Figtree, Nunito, Atkinson Hyperlegible Next, Funnel Display, Hanken Grotesk, Saira Semi Condensed, IBM Plex Sans, Inter, JetBrains Mono) are under the SIL Open Font License 1.1. PDF viewing uses Mozilla pdf.js (Apache-2.0). Voice input uses sherpa-onnx (Apache-2.0) with ONNX Runtime (MIT); the speech model, downloaded only when you ask for it, is NVIDIA Parakeet TDT 0.6b v3 (CC BY 4.0), converted to ONNX by the k2-fsa project.
 
 ## JavaScript (frontend)
 
 | Package | Version | License |
 |---|---|---|
+| @fontsource-variable/atkinson-hyperlegible-next | 5.3.1 | OFL-1.1 |
+| @fontsource-variable/bricolage-grotesque | 5.3.2 | OFL-1.1 |
+| @fontsource-variable/figtree | 5.3.1 | OFL-1.1 |
+| @fontsource-variable/funnel-display | 5.3.1 | OFL-1.1 |
+| @fontsource-variable/hanken-grotesk | 5.3.1 | OFL-1.1 |
+| @fontsource-variable/ibm-plex-sans | 5.3.1 | OFL-1.1 |
 | @fontsource-variable/inter | 5.3.0 | OFL-1.1 |
 | @fontsource-variable/jetbrains-mono | 5.3.0 | OFL-1.1 |
+| @fontsource-variable/nunito | 5.3.1 | OFL-1.1 |
+| @fontsource/saira-semi-condensed | 5.3.1 | OFL-1.1 |
 | @tauri-apps/api | 2.5.0 | Apache-2.0 OR MIT |
 | @xterm/addon-fit | 0.10.0 | MIT |
 | @xterm/xterm | 5.5.0 | MIT |
@@ -22,25 +30,33 @@ Notes: the MPL-2.0 Rust crates (cssparser, selectors, dtoa-short, option-ext) ar
 | Crate | Version | License |
 |---|---|---|
 | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 |
+| aead | 0.5.2 | MIT OR Apache-2.0 |
 | aho-corasick | 1.1.5 | Unlicense OR MIT |
 | alloc-no-stdlib | 3.0.0 | BSD-3-Clause |
 | alloc-stdlib | 0.3.0 | BSD-3-Clause |
+| alsa | 0.11.0 | Apache-2.0/MIT |
+| alsa-sys | 0.4.0 | MIT |
 | android_system_properties | 0.1.6 | MIT OR Apache-2.0 |
 | anyhow | 1.0.104 | MIT OR Apache-2.0 |
 | arboard | 3.7.0 | MIT OR Apache-2.0 |
+| argon2 | 0.5.3 | MIT OR Apache-2.0 |
 | atk | 0.18.2 | MIT |
 | atk-sys | 0.18.2 | MIT |
 | atomic-waker | 1.1.2 | Apache-2.0 OR MIT |
 | autocfg | 1.5.1 | Apache-2.0 OR MIT |
+| axum | 0.8.9 | MIT |
+| axum-core | 0.5.6 | MIT |
 | base64 | 0.21.7 | MIT OR Apache-2.0 |
 | base64 | 0.22.1 | MIT OR Apache-2.0 |
 | base64 | 0.23.1 | MIT OR Apache-2.0 |
+| base64ct | 1.8.3 | Apache-2.0 OR MIT |
 | bit-set | 0.11.1 | Apache-2.0 OR MIT |
 | bit-set | 0.8.0 | Apache-2.0 OR MIT |
 | bit-vec | 0.10.2 | Apache-2.0 OR MIT |
 | bit-vec | 0.8.0 | Apache-2.0 OR MIT |
 | bitflags | 1.3.2 | MIT/Apache-2.0 |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 |
+| blake2 | 0.10.6 | MIT OR Apache-2.0 |
 | block-buffer | 0.10.4 | MIT OR Apache-2.0 |
 | block-buffer | 0.12.1 | MIT OR Apache-2.0 |
 | block2 | 0.6.2 | MIT |
@@ -64,15 +80,21 @@ Notes: the MPL-2.0 Rust crates (cssparser, selectors, dtoa-short, option-ext) ar
 | cfg-expr | 0.15.8 | MIT OR Apache-2.0 |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 |
 | cfg_aliases | 0.1.1 | MIT |
+| chacha20 | 0.9.1 | Apache-2.0 OR MIT |
+| chacha20poly1305 | 0.10.1 | Apache-2.0 OR MIT |
 | chrono | 0.4.45 | MIT OR Apache-2.0 |
+| cipher | 0.4.4 | MIT OR Apache-2.0 |
 | clipboard-win | 5.5.0 | BSL-1.0 |
+| cmov | 0.5.4 | Apache-2.0 OR MIT |
 | combine | 4.6.9 | MIT |
 | const-oid | 0.10.3 | Apache-2.0 OR MIT |
+| constant_time_eq | 0.6.2 | CC0-1.0 OR MIT-0 OR Apache-2.0 |
 | cookie | 0.18.2 | MIT OR Apache-2.0 |
 | core-foundation | 0.10.1 | MIT OR Apache-2.0 |
 | core-foundation-sys | 0.8.7 | MIT OR Apache-2.0 |
 | core-graphics | 0.25.0 | MIT OR Apache-2.0 |
 | core-graphics-types | 0.2.0 | MIT OR Apache-2.0 |
+| cpal | 0.18.2 | Apache-2.0 |
 | cpufeatures | 0.2.17 | MIT OR Apache-2.0 |
 | cpufeatures | 0.3.1 | MIT OR Apache-2.0 |
 | crc32fast | 1.5.5 | MIT OR Apache-2.0 |
@@ -85,9 +107,12 @@ Notes: the MPL-2.0 Rust crates (cssparser, selectors, dtoa-short, option-ext) ar
 | cssparser | 0.38.0 | MPL-2.0 |
 | cssparser-macros | 0.7.1 | MPL-2.0 |
 | ctor | 1.0.14 | Apache-2.0 OR MIT |
+| ctutils | 0.4.9 | Apache-2.0 OR MIT |
 | darling | 0.24.1 | MIT |
 | darling_core | 0.24.1 | MIT |
 | darling_macro | 0.24.1 | MIT |
+| dasp_sample | 0.11.0 | MIT OR Apache-2.0 |
+| data-encoding | 2.11.1 | MIT |
 | dbus | 0.9.12 | Apache-2.0/MIT |
 | deranged | 0.5.9 | MIT OR Apache-2.0 |
 | derive_more | 2.1.1 | MIT |
@@ -170,6 +195,7 @@ Notes: the MPL-2.0 Rust crates (cssparser, selectors, dtoa-short, option-ext) ar
 | http-body | 1.1.0 | MIT |
 | http-body-util | 0.1.5 | MIT |
 | httparse | 1.10.1 | MIT OR Apache-2.0 |
+| httpdate | 1.0.4 | MIT OR Apache-2.0 |
 | hybrid-array | 0.4.15 | MIT OR Apache-2.0 |
 | hyper | 1.12.0 | MIT |
 | hyper-util | 0.1.21 | MIT |
@@ -190,6 +216,7 @@ Notes: the MPL-2.0 Rust crates (cssparser, selectors, dtoa-short, option-ext) ar
 | indexmap | 1.9.3 | Apache-2.0 OR MIT |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT |
 | infer | 0.22.0 | MIT |
+| inout | 0.1.4 | MIT OR Apache-2.0 |
 | ipnet | 2.12.2 | MIT OR Apache-2.0 |
 | itoa | 1.0.19 | MIT OR Apache-2.0 |
 | javascriptcore-rs | 1.1.2 | MIT |
@@ -226,6 +253,7 @@ Notes: the MPL-2.0 Rust crates (cssparser, selectors, dtoa-short, option-ext) ar
 | log | 0.4.35 | MIT OR Apache-2.0 |
 | markup5ever | 0.39.0 | MIT OR Apache-2.0 |
 | markup5ever | 0.40.0 | MIT OR Apache-2.0 |
+| matchit | 0.8.4 | MIT AND BSD-3-Clause |
 | memchr | 2.8.3 | Unlicense OR MIT |
 | memoffset | 0.9.1 | MIT |
 | mime | 0.3.18 | MIT OR Apache-2.0 |
@@ -261,11 +289,13 @@ Notes: the MPL-2.0 Rust crates (cssparser, selectors, dtoa-short, option-ext) ar
 | objc2-user-notifications | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | objc2-web-kit | 0.3.2 | Zlib OR Apache-2.0 OR MIT |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 |
+| opaque-debug | 0.3.1 | MIT OR Apache-2.0 |
 | option-ext | 0.2.0 | MPL-2.0 |
 | pango | 0.18.3 | MIT |
 | pango-sys | 0.18.0 | MIT |
 | parking_lot | 0.12.5 | MIT OR Apache-2.0 |
 | parking_lot_core | 0.9.12 | MIT OR Apache-2.0 |
+| password-hash | 0.5.0 | MIT OR Apache-2.0 |
 | percent-encoding | 2.3.2 | MIT OR Apache-2.0 |
 | phf | 0.13.1 | MIT |
 | phf | 0.14.0 | MIT |
@@ -281,11 +311,13 @@ Notes: the MPL-2.0 Rust crates (cssparser, selectors, dtoa-short, option-ext) ar
 | pkg-config | 0.3.34 | MIT OR Apache-2.0 |
 | plist | 1.10.4 | MIT |
 | png | 0.18.1 | MIT OR Apache-2.0 |
+| poly1305 | 0.8.0 | Apache-2.0 OR MIT |
 | portable-atomic | 1.15.0 | Apache-2.0 OR MIT |
 | portable-atomic-util | 0.2.8 | Apache-2.0 OR MIT |
 | portable-pty | 0.9.0 | MIT |
 | potential_utf | 0.1.6 | Unicode-3.0 |
 | powerfmt | 0.2.1 | MIT OR Apache-2.0 |
+| ppv-lite86 | 0.2.21 | MIT OR Apache-2.0 |
 | precomputed-hash | 0.1.1 | MIT |
 | proc-macro-crate | 1.3.1 | MIT OR Apache-2.0 |
 | proc-macro-crate | 2.0.2 | MIT OR Apache-2.0 |
@@ -294,11 +326,16 @@ Notes: the MPL-2.0 Rust crates (cssparser, selectors, dtoa-short, option-ext) ar
 | proc-macro-error-attr | 1.0.4 | MIT OR Apache-2.0 |
 | proc-macro2 | 1.0.107 | MIT OR Apache-2.0 |
 | pxfm | 0.2.2 | BSD-3-Clause OR Apache-2.0 |
+| qrcode | 0.14.1 | MIT OR Apache-2.0 |
 | quick-error | 2.0.1 | MIT/Apache-2.0 |
 | quick-xml | 0.42.0 | MIT |
 | quote | 1.0.47 | MIT OR Apache-2.0 |
 | r-efi | 5.3.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
 | r-efi | 6.0.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
+| rand | 0.9.5 | MIT OR Apache-2.0 |
+| rand_chacha | 0.9.0 | MIT OR Apache-2.0 |
+| rand_core | 0.6.4 | MIT OR Apache-2.0 |
+| rand_core | 0.9.5 | MIT OR Apache-2.0 |
 | raw-window-handle | 0.6.2 | MIT OR Apache-2.0 OR Zlib |
 | redox_syscall | 0.5.18 | MIT |
 | redox_users | 0.5.3 | MIT |
@@ -332,6 +369,7 @@ Notes: the MPL-2.0 Rust crates (cssparser, selectors, dtoa-short, option-ext) ar
 | serde_derive | 1.0.229 | MIT OR Apache-2.0 |
 | serde_derive_internals | 0.29.1 | MIT OR Apache-2.0 |
 | serde_json | 1.0.154 | MIT OR Apache-2.0 |
+| serde_path_to_error | 0.1.20 | MIT OR Apache-2.0 |
 | serde_repr | 0.1.21 | MIT OR Apache-2.0 |
 | serde_spanned | 0.6.9 | MIT OR Apache-2.0 |
 | serde_spanned | 1.1.3 | MIT OR Apache-2.0 |
@@ -342,10 +380,13 @@ Notes: the MPL-2.0 Rust crates (cssparser, selectors, dtoa-short, option-ext) ar
 | serialize-to-javascript-impl | 0.1.2 | MIT OR Apache-2.0 |
 | servo_arc | 0.4.3 | MIT OR Apache-2.0 |
 | servo_arc | 0.5.0 | MIT OR Apache-2.0 |
+| sha1 | 0.10.7 | MIT OR Apache-2.0 |
 | sha2 | 0.10.9 | MIT OR Apache-2.0 |
 | sha2 | 0.11.1 | MIT OR Apache-2.0 |
 | shared_library | 0.1.9 | Apache-2.0/MIT |
 | shell-words | 1.1.1 | MIT/Apache-2.0 |
+| sherpa-onnx | 2.0.4 | Apache-2.0 |
+| sherpa-onnx-sys | 2.0.4 | Apache-2.0 |
 | shlex | 2.0.1 | MIT OR Apache-2.0 |
 | simd-adler32 | 0.3.10 | MIT |
 | siphasher | 1.0.4 | MIT OR Apache-2.0 |
@@ -396,6 +437,8 @@ Notes: the MPL-2.0 Rust crates (cssparser, selectors, dtoa-short, option-ext) ar
 | tinystr | 0.8.5 | Unicode-3.0 |
 | tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT |
 | tokio | 1.54.1 | MIT |
+| tokio-macros | 2.7.2 | MIT |
+| tokio-tungstenite | 0.29.0 | MIT |
 | tokio-util | 0.7.20 | MIT |
 | toml | 0.8.2 | MIT OR Apache-2.0 |
 | toml | 1.2.1+spec-1.1.0 | MIT OR Apache-2.0 |
@@ -412,15 +455,20 @@ Notes: the MPL-2.0 Rust crates (cssparser, selectors, dtoa-short, option-ext) ar
 | tower-service | 0.3.3 | MIT |
 | tracing | 0.1.44 | MIT |
 | tracing-core | 0.1.36 | MIT |
+| trash | 5.4.2 | MIT |
 | tray-icon | 0.25.1 | MIT OR Apache-2.0 |
 | try-lock | 0.2.5 | MIT |
+| tungstenite | 0.29.0 | MIT OR Apache-2.0 |
+| typed-path | 0.13.0 | MIT OR Apache-2.0 |
 | typeid | 1.0.3 | MIT OR Apache-2.0 |
 | typenum | 1.20.1 | MIT OR Apache-2.0 |
 | unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
 | unicode-segmentation | 1.13.3 | MIT OR Apache-2.0 |
+| universal-hash | 0.5.1 | MIT OR Apache-2.0 |
 | untrusted | 0.9.0 | ISC |
 | ureq | 2.12.1 | MIT OR Apache-2.0 |
 | url | 2.5.8 | MIT OR Apache-2.0 |
+| urlencoding | 2.1.3 | MIT |
 | urlpattern | 0.6.0 | MIT |
 | utf8_iter | 1.1.0 | Apache-2.0 OR MIT |
 | utf_types | 1.0.0 | Apache-2.0 OR MIT |
@@ -506,9 +554,11 @@ Notes: the MPL-2.0 Rust crates (cssparser, selectors, dtoa-short, option-ext) ar
 | zerofrom | 0.1.8 | Unicode-3.0 |
 | zerofrom-derive | 0.1.8 | Unicode-3.0 |
 | zeroize | 1.9.2 | Apache-2.0 OR MIT |
+| zeroize_derive | 1.5.0 | Apache-2.0 OR MIT |
 | zerotrie | 0.2.5 | Unicode-3.0 |
 | zerovec | 0.11.9 | Unicode-3.0 |
 | zerovec-derive | 0.11.7 | Unicode-3.0 |
+| zip | 9.10.1 | MIT |
 | zlib-rs | 0.6.8 | Zlib |
 | zmij | 1.0.23 | MIT |
 | zune-core | 0.5.5 | MIT OR Apache-2.0 OR Zlib |
@@ -516,4 +566,4 @@ Notes: the MPL-2.0 Rust crates (cssparser, selectors, dtoa-short, option-ext) ar
 
 ## Icons
 
-The settings (cog) icon path is from [Lucide](https://lucide.dev), ISC License. The other interface icons are drawn for ORCA.
+The settings (cog) icon path is from [Lucide](https://lucide.dev), ISC License. The other interface icons are drawn for Yeacrew.

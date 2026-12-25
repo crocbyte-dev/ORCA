@@ -1,17 +1,23 @@
 <script>
-  // Pick a ready-made node setup for a project. Everything it adds can be edited afterwards.
-  import { app, applyTemplate } from './state.svelte.js';
-  import { TEMPLATES } from './logic.js';
+  // Add a crew's roles to a project that is already there. Only the roles: nothing starts.
+  import { app } from './state.svelte.js';
+  import { addCrewTo, loadCrews } from './crew.svelte.js';
+  import { STARTERS, flowOf } from './crews.js';
+  import { FACE_COLOURS } from './faces.js';
+  import Face from './Face.svelte';
 
   const project = $derived(app.templatePick);
   let busy = $state(false);
-
-  async function apply(t) {
+  $effect(() => {
+    if (project) loadCrews();
+  });
+  async function add(c) {
     busy = true;
     const p = project;
     app.templatePick = null;
     try {
-      await applyTemplate(p, t);
+      await addCrewTo(p, c);
+    } catch {
     } finally {
       busy = false;
     }
@@ -19,29 +25,15 @@
 </script>
 
 {#if project}
-  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="backdrop" onclick={() => (app.templatePick = null)}>
-    <div class="dialog" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === 'Escape' && (app.templatePick = null)} role="dialog" tabindex="-1">
-      <h3>Add a template to {project.name}</h3>
-      <p class="note">
-        Suggestions to start from: each adds roles with instructions, recommended subagents and links. Existing roles
-        are kept; rename or change anything afterwards.
-      </p>
-      {#each TEMPLATES as t (t.id)}
-        <div class="tpl">
-          <div class="head">
-            <b>{t.name}</b>
-            <button class="btn small primary" disabled={busy} onclick={() => apply(t)}>Add</button>
-          </div>
-          <div class="desc">{t.description}</div>
-          <div class="flow">
-            {#each t.links as [a, b], i (i)}<span class="link">{a} → {b}</span>{/each}
-          </div>
-          <div class="agents">
-            {#each t.nodes as n (n.label)}
-              <span><b>{n.label}</b>{n.agents.length ? `: ${n.agents.join(', ')}` : ''}</span>
-            {/each}
-          </div>
+  <div class="backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && (app.templatePick = null)}>
+    <div class="sheet" role="dialog" aria-label="Add a crew to {project.name}">
+      <h3>Add a crew to {project.name}</h3>
+      <p class="muted">Adds its roles with instructions and links. The roles you have stay as they are, and nothing starts by itself.</p>
+      {#each [...app.crews, ...STARTERS] as c, i (i)}
+        <div class="crew">
+          <div class="faces">{#each c.roles.slice(0, 5) as r (r.label)}<Face colour={FACE_COLOURS[r.face]} show={r.face} size={28} />{/each}</div>
+          <div class="grow"><b>{c.name}</b><p>{flowOf(c).join(' → ')}</p></div>
+          <button class="btn small primary" disabled={busy} onclick={() => add(c)}>Add</button>
         </div>
       {/each}
       <div class="buttons"><button class="btn" onclick={() => (app.templatePick = null)}>Close</button></div>
@@ -50,70 +42,38 @@
 {/if}
 
 <style>
-  .backdrop {
-    position: fixed;
-    inset: 0;
-    background: rgb(0 0 0 / 0.5);
-    display: grid;
-    place-items: center;
-    z-index: 50;
+  .sheet {
+    width: min(600px, calc(100vw - 40px));
   }
-  .dialog {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    padding: 16px 18px;
-    width: min(560px, calc(100vw - 32px));
-    max-height: calc(100vh - 40px);
-    overflow-y: auto;
-  }
-  h3 {
-    margin: 0 0 6px;
-    font-size: 15px;
-  }
-  .note {
-    font-size: 12px;
-    color: var(--muted);
+  p {
     margin: 0 0 12px;
-    line-height: 1.45;
   }
-  .tpl {
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    padding: 8px 10px;
-    margin-bottom: 8px;
-  }
-  .head {
+  .crew {
     display: flex;
-    justify-content: space-between;
     align-items: center;
+    gap: 14px;
+    padding: 11px 14px;
+    margin-bottom: 7px;
+    border-radius: var(--r-m);
+    background: var(--surface-2);
   }
-  .desc {
-    font-size: 12.5px;
-    margin: 4px 0;
-  }
-  .flow,
-  .agents {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 10px;
-    font-size: 11.5px;
+  .crew p {
+    margin: 1px 0 0;
     color: var(--muted);
+    font-size: var(--t-s);
   }
-  .link {
-    border: 1px dashed var(--line);
-    border-radius: 4px;
-    padding: 0 5px;
+  .faces {
+    display: flex;
+    gap: 3px;
+    width: 130px;
   }
-  .agents {
-    margin-top: 4px;
-  }
-  .btn.small {
-    padding: 2px 10px;
-    font-size: 12px;
+  .grow {
+    flex: 1;
+    min-width: 0;
   }
   .buttons {
     display: flex;
     justify-content: flex-end;
+    margin-top: 12px;
   }
 </style>

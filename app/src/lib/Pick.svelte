@@ -66,8 +66,8 @@
     gap: 4px;
     height: 24px;
     padding: 0 8px;
-    border-radius: 7px;
-    font: 11.5px var(--mono);
+    border-radius: var(--r-m);
+    font: var(--t-m) var(--sans);
     color: var(--fg-2);
     background: var(--surface-3);
     border: 1px solid var(--line-2);
@@ -91,7 +91,7 @@
     border-color: color-mix(in srgb, var(--ok) 50%, var(--line-2));
   }
   .car {
-    font-size: 9px;
+    font-size: var(--t-xs);
     opacity: 0.7;
   }
   .menu {
@@ -104,8 +104,8 @@
     max-height: 340px;
     overflow: auto;
     padding: 4px;
-    border-radius: 10px;
-    background: var(--surface);
+    border-radius: var(--r-m);
+    background: var(--surface-2);
     border: 1px solid var(--line-2);
     box-shadow: var(--shadow);
     display: flex;
@@ -121,7 +121,7 @@
     align-items: flex-start;
     gap: 1px;
     padding: 6px 9px;
-    border-radius: 7px;
+    border-radius: var(--r-m);
     text-align: left;
   }
   .opt.cur {
@@ -132,7 +132,7 @@
     cursor: not-allowed;
   }
   .ol {
-    font-size: 12.5px;
+    font-size: var(--t-m);
     color: var(--fg);
     display: flex;
     gap: 6px;
@@ -145,7 +145,7 @@
     color: var(--accent-fg);
   }
   .oh {
-    font-size: 11px;
+    font-size: var(--t-xs);
     color: var(--muted);
     line-height: 1.35;
   }

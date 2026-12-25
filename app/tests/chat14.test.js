@@ -1,4 +1,4 @@
-// ORCA 1.4 chat logic: control answers, replay ids (edit), suggestions, / and @ menus, file paths.
+// Yeacrew 1.4 chat logic: control answers, replay ids (edit), suggestions, / and @ menus, file paths.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

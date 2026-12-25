@@ -1,10 +1,13 @@
 <script>
   // Up to four sessions from any projects at once. Each pane is a full chat or terminal (the session moves in,
   // it isn't restarted). Click a pane to make it active: tab-strip clicks then show their session there.
-  import { openNewChat, app, termSlot, activateTab, showInSplit, clearPane, setActivePane, setLayout, restartTab, linkOf, sessionTitle, liveOf, isAsking, confirmCloseTab, sessionLook, projectLook } from './state.svelte.js';
+  import { openNewChat, app, termSlot, activateTab, showInSplit, clearPane, setActivePane, setLayout, restartTab, linkOf, sessionTitle, liveOf, isAsking, confirmCloseTab, sessionLook, projectLook, historyOf,
+  } from './state.svelte.js';
   import { paneCount } from './logic.js';
   import Icon from './Icon.svelte';
+  import Face from './Face.svelte';
   import ViewSwitch from './ViewSwitch.svelte';
+  import PhoneFollow from './PhoneFollow.svelte';
 
   const n = $derived(paneCount(app.split.layout));
   const panes = $derived(Array.from({ length: n }, (_, i) => app.split.panes[i] ?? null));
@@ -43,14 +46,14 @@
       onpointerdowncapture={() => setActivePane(i)}
     >
       <header class="ph">
-        <span class="stripe"></span>
         {#if t}
-          <span class="dot {statusOf(t)}" aria-hidden="true"></span>
-          <span class="pt ellipsis" title={t.title}><b>{t.title.split(' · ')[0]}</b>{#if l}<span class="muted"> · {l.project.name}</span>{/if}</span>
+          <Face label={l?.node.label ?? ''} id={l?.node.id} status={statusOf(t)} size={30} />
+          <span class="pt ellipsis" title={t.title}><b>{l ? t.title.split(' · ')[0] : historyOf(t.sessionId)?.title ?? t.title}</b>{#if l}<span class="muted">{' · '}{l.project.name}</span>{/if}</span>
           <span class="spacer"></span>
+          <PhoneFollow tab={t} compact />
           <ViewSwitch tab={t} compact />
           <button class="icon sm" title="New chat beside this one" aria-label="New chat" onclick={() => openNewChat(t.cwd)}><Icon name="plus" size={13} /></button>
-          <button class="icon sm" title="Show only this one (Focus)" aria-label="Show only this session" onclick={() => focusOnly(i)}><Icon name="focus" size={13} /></button>
+          <button class="icon sm" title="Show only this one (Focus)" aria-label="Show only this session" onclick={() => focusOnly(i)}><Icon name="focus" size={15} /></button>
           <button class="icon sm" title="Take it out of this pane (it keeps running in its tab)" aria-label="Empty this pane" onclick={() => clearPane(i)}><Icon name="close" size={12} stroke={2} /></button>
         {:else}
           <span class="pt muted">Empty pane</span>
@@ -110,60 +113,35 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    border-radius: 8px;
+    border-radius: var(--r-l);
     overflow: hidden;
-    background: var(--term-bg);
-    border: 1px solid var(--line-2);
+    background: var(--bg);
+    border: 1.5px solid var(--line-2);
   }
   .pane.active {
     border-color: color-mix(in srgb, var(--accent) 70%, var(--line-2));
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
   }
   .pane.over {
     outline: 2px dashed var(--accent);
     outline-offset: -4px;
   }
   .ph {
-    height: 34px;
+    height: 46px;
     flex: none;
     display: flex;
     align-items: center;
-    gap: 7px;
-    padding-right: 6px;
-    background: var(--surface);
-    border-bottom: 1px solid var(--line);
+    gap: 9px;
+    padding: 0 8px 0 12px;
+    background: var(--surface-2);
+    --behind: var(--surface-2);
     min-width: 0;
   }
-  .stripe {
-    width: 3px;
-    align-self: stretch;
-    background: var(--accent);
-    flex: none;
-  }
   .pt {
-    font-size: 12.5px;
+    font-size: var(--t-m);
     min-width: 0;
   }
   .spacer {
     flex: 1;
-  }
-  .dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    flex: none;
-    background: var(--muted);
-  }
-  .dot.off {
-    background: transparent;
-    border: 1.5px solid var(--muted);
-  }
-  .dot.busy {
-    background: var(--ok);
-  }
-  .dot.waiting {
-    background: var(--warn);
-    box-shadow: 0 0 6px var(--warn);
   }
   .body {
     position: relative;
@@ -183,7 +161,7 @@
     align-items: center;
     gap: 8px;
     padding: 6px 10px;
-    border-radius: 9px;
+    border-radius: var(--r-m);
     background: var(--surface);
     border: 1px solid var(--line-2);
     z-index: 3;
@@ -211,6 +189,6 @@
     max-width: 420px;
   }
   .small {
-    font-size: 11.5px;
+    font-size: var(--t-s);
   }
 </style>

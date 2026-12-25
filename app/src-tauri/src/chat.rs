@@ -1,4 +1,4 @@
-//! Chat sessions: `claude` in streaming-JSON mode, drawn by ORCA's own chat UI.
+//! Chat sessions: `claude` in streaming-JSON mode, drawn by Yeacrew's own chat UI.
 //!
 //! claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages
 //!        --permission-prompt-tool stdio  (+ the session's own args: --resume / --session-id, --model, …)
@@ -61,16 +61,15 @@ pub(crate) fn chat_args(args: &[String]) -> Vec<String> {
 
 #[tauri::command]
 pub fn chat_start(app: AppHandle, chats: State<Chats>, id: String, cwd: String, args: Vec<String>, provider: Option<String>) -> Result<(), String> {
-    if !std::path::Path::new(&cwd).is_dir() {
-        return Err(format!("folder does not exist: {cwd}"));
-    }
+    let cwd = crate::paths::launch_dir(&cwd)?;
     let mut cmd = Command::new(crate::pty::claude_bin());
-    cmd.args(chat_args(&args)).current_dir(&cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    crate::pty::no_window(&mut cmd);
+    cmd.args(chat_args(&crate::kit::with_skills(args, &cwd))).current_dir(&cwd).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     for k in crate::pty::SESSION_MARKERS {
         cmd.env_remove(k);
     }
-    if std::env::var_os("ORCA_TEST_ISOLATION").is_some() {
-        for k in ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "ORCA_TEST_ISOLATION"] {
+    if std::env::var_os("YEACREW_TEST_ISOLATION").is_some() {
+        for k in ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "YEACREW_TEST_ISOLATION"] {
             cmd.env_remove(k);
         }
     }
@@ -78,7 +77,7 @@ pub fn chat_start(app: AppHandle, chats: State<Chats>, id: String, cwd: String, 
         let env = crate::providers::env_for(&pid).ok_or("that provider no longer exists")?;
         cmd.envs(env);
     }
-    let mut child = cmd.spawn().map_err(|e| format!("could not start claude: {e}"))?;
+    let mut child = cmd.spawn().map_err(crate::pty::start_error)?;
     let stdin = child.stdin.take().ok_or("no stdin")?;
     let stdout = child.stdout.take().ok_or("no stdout")?;
     let mut stderr = child.stderr.take().ok_or("no stderr")?;

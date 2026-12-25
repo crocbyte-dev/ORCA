@@ -235,7 +235,7 @@
         {/if}
         {#if l.unread || l.auto}
           <button class="tag" class:mail={l.unread} style="left: {l.geo.mid.x}px; top: {l.geo.mid.y}px" onclick={() => (app.linkView = { projectId: project.id, linkId: l.id })} title="Handoffs on this link">
-            {#if l.unread}✉ {l.unread}{/if}{#if l.auto}<span class="bolt">⚡</span>{/if}
+            {#if l.unread}{l.unread} new{/if}{#if l.auto}<span class="bolt">⚡</span>{/if}
           </button>
         {/if}
       {/each}
@@ -260,7 +260,7 @@
 
     <div class="tools">
       <button class="btn small" onclick={() => addNode(project)}><Icon name="plus" size={13} /> Role</button>
-      <button class="btn small" onclick={() => (app.templatePick = project)}><Icon name="sparkle" size={13} /> Template…</button>
+      <button class="btn small" onclick={() => (app.templatePick = project)}><Icon name="sparkle" size={13} /> Add a crew…</button>
       <button class="btn small" onclick={center} title="Bring everything into view"><Icon name="fit" size={13} /> Center</button>
       <button class="btn small" onclick={tidy} title="Arrange the roles in flow order"><Icon name="flow" size={13} /> Tidy</button>
     </div>
@@ -268,10 +268,10 @@
     {#if !project.nodes.length}
       <div class="hint">
         <h2>An empty board</h2>
-        <p>Add roles (Main, Dev, Test…) or start from a template. Drag ››› from one role onto another to link them.</p>
+        <p>Add roles (Main, Dev, Test…) or start from a template. Drag the arrow from one role onto another to link them.</p>
       </div>
     {:else if !(graph?.links ?? []).length}
-      <div class="hint low"><span>Drag <b>›››</b> from one role onto another to link them — handoffs travel along links.</span></div>
+      <div class="hint low"><span>Drag the arrow from one role onto another to link them — handoffs travel along links.</span></div>
     {/if}
 
     <AutoTalkBar {project} />
@@ -298,9 +298,6 @@
   .links {
     position: absolute;
     pointer-events: none; /* only the hit lines take clicks */
-  }
-  .glow {
-    filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 70%, transparent));
   }
   .line {
     fill: none;
@@ -345,10 +342,9 @@
     height: 9px;
     margin: -4.5px 0 0 -4.5px;
     border-radius: 50%;
-    background: #fff;
-    box-shadow: 0 0 10px 3px var(--accent);
+    background: var(--fg);
     pointer-events: none;
-    animation: travel 1.8s linear infinite;
+    animation: travel 1.8s steps(22) infinite;
   }
   @keyframes travel {
     from {
@@ -366,20 +362,19 @@
     align-items: center;
     gap: 3px;
     padding: 2px 8px;
-    border-radius: 10px;
-    font: 600 11px var(--mono);
-    color: var(--accent-fg);
-    background: var(--surface);
-    border: 1px solid var(--accent);
-    box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 40%, transparent);
+    border-radius: var(--r-m);
+    font: 600 var(--t-xs) var(--sans);
+    color: var(--fg-2);
+    background: var(--surface-2);
+    border: 1px solid var(--line-2);
   }
   .tag.mail {
-    background: var(--warn);
-    border-color: var(--warn);
-    color: #1b1200;
+    background: var(--attn);
+    border-color: var(--attn);
+    color: var(--on-attn);
   }
   .bolt {
-    font-size: 11px;
+    font-size: var(--t-xs);
   }
   .tools {
     position: absolute;
@@ -390,8 +385,7 @@
     z-index: 5;
   }
   .tools .btn {
-    background: color-mix(in srgb, var(--surface) 90%, transparent);
-    backdrop-filter: blur(6px);
+    background: var(--surface-2);
   }
   .hint {
     position: absolute;
@@ -409,7 +403,7 @@
   .hint h2 {
     margin: 0;
     color: var(--fg);
-    font-size: 17px;
+    font-size: var(--t-l);
   }
   .hint p {
     margin: 0;
@@ -417,7 +411,7 @@
   }
   .hint.low {
     inset: auto 0 84px 0;
-    font-size: 12.5px;
+    font-size: var(--t-m);
   }
   @media (prefers-reduced-motion: reduce) {
     .pulse {

@@ -6,21 +6,29 @@
   import {
     app, setSetting, cacheWeight, setPref, setBudgetAware, toast, trustMode, autoTalkDefaults, setAutoTalkDefaults,
     shownTheme, toggleSidebar, ask, refreshAccount, refreshClaudeInfo, refreshProviders, claudeUpdateAvailable,
+    setShare, syncShare, resolveShare, refreshHistory, sessionTitle,
   } from './state.svelte.js';
-  import { SHORTCUTS, THEMES, fmtTokens, parseTokens, AUTOTALK, MAX_TEAM, PERM_MODES, PROVIDER_PRESETS } from './logic.js';
+  import { SHORTCUTS, THEMES, fmtTokens, parseTokens, AUTOTALK, MAX_TEAM, PERM_MODES, PROVIDER_PRESETS, isWinPath, plural, FONTS, TEXT_SIZES } from './logic.js';
   import Icon from './Icon.svelte';
+  import Wordmark from './Wordmark.svelte';
+  import Face from './Face.svelte';
+  import { voice, checkVoice, downloadVoice, stopVoiceDownload, removeVoice } from './voice.svelte.js';
+  import { megabytes } from './speech.js';
+  if (voice.ready === null) checkVoice();
+  import { slide } from './motion.js';
+  import PhoneSettings from './PhoneSettings.svelte';
 
+  // nav entry -> the cards it shows. Anything opened by its own name (openSettings('tokens')) lands on its group.
   const sections = [
-    ['appearance', 'Appearance', 'palette'],
-    ['account', 'Claude account', 'sparkle'],
-    ['providers', 'Other AI', 'bolt'],
-    ['sessions', 'Sessions', 'terminal'],
-    ['tokens', 'Tokens & budgets', 'bolt'],
-    ['autotalk', 'Auto-talk & teams', 'team'],
-    ['keyboard', 'Keyboard', 'key'],
-    ['data', 'Data & files', 'disk'],
-    ['about', 'About', 'info'],
+    ['general', 'General', 'palette', ['appearance', 'voice', 'keyboard']],
+    ['claude', 'Claude & models', 'sparkle', ['account', 'sessions', 'providers']],
+    ['phone', 'Phone & admin', 'phone', ['phone']],
+    ['share', 'Both systems', 'disk', ['share']],
+    ['limits', 'Limits & teams', 'team', ['tokens', 'autotalk']],
+    ['about', 'Data & about', 'info', ['data', 'about']],
   ];
+  const group = $derived(sections.find((g) => g[0] === app.settingsSection || g[3].includes(app.settingsSection)) ?? sections[0]);
+  const on = (id) => group[3].includes(id);
 
   let claudePath = $state('');
   let weight = $state(cacheWeight());
@@ -153,6 +161,36 @@
     trustSel = mode;
     setPref('trustMode', mode);
   }
+  // ---------- same chats on both systems
+  let shareWait = $state(false);
+  async function shareDo(f) {
+    shareWait = true;
+    try {
+      await f();
+    } catch {
+      // already shown
+    } finally {
+      shareWait = false;
+    }
+  }
+  const OS = { windows: 'Windows', linux: 'Linux', macos: 'macOS' };
+  const shareLine = $derived.by(() => {
+    const systems = [...new Set(app.share.systems)].map((s) => OS[s] ?? s);
+    const n = app.share.report ? ` · ${plural(app.share.report.shared, 'chat')} shared` : '';
+    return `${n} · used by ${systems.join(' and ') || 'this system'}${systems.length < 2 ? ' — now pick the same drive in Yeacrew on your other system' : ''}`;
+  });
+  const pickShare = () =>
+    shareDo(async () => {
+      const dir = await invoke('pick_folder');
+      if (dir) await setShare(dir);
+    });
+  const shareNow = () =>
+    shareDo(async () => {
+      const r = await syncShare();
+      if (!r) return;
+      await refreshHistory();
+      if (!r.conflicts.length && !r.errors.length) toast(r.sent || r.received ? `${r.received} received, ${r.sent} sent.` : 'Everything is up to date.');
+    });
   async function saveClaude() {
     try {
       await invoke('set_settings', { settings: { claudePath: claudePath.trim() || null } });
@@ -170,9 +208,10 @@
     toast('Saved. Projects that never changed their own limits use these.');
   }
   const copy = (text) => navigator.clipboard?.writeText(text).then(() => toast('Copied.')).catch(() => {});
+  let content = $state(null);
   const go = (id) => {
     app.settingsSection = id;
-    document.getElementById(`set-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (content) content.scrollTop = 0;
   };
   const home = $derived(app.home || '~');
   async function setPermMode(v) {
@@ -188,27 +227,27 @@
   <nav class="toc" aria-label="Settings sections">
     <span class="cap pad">Settings</span>
     {#each sections as [id, name, icon] (id)}
-      <button class="row" class:sel={app.settingsSection === id} onclick={() => go(id)}><Icon name={icon} size={15} /> {name}</button>
+      <button class="row" class:sel={group[0] === id} onclick={() => go(id)}><Icon name={icon} size={15} /> {name}</button>
     {/each}
   </nav>
 
-  <div class="content">
-    <div class="group" id="set-appearance">
+  <div class="content" bind:this={content}>
+    <div class="group" hidden={!on('appearance')}>
       <h2>Appearance</h2>
       <div class="card">
         <div class="field col">
           <span class="lab">Theme</span>
           <div class="themes" role="radiogroup" aria-label="Theme">
             <button role="radio" aria-checked={app.theme === 'system'} class="theme" class:on={app.theme === 'system'} onclick={() => setSetting('theme', 'system')}>
-              <span class="prev split"><span style="background: #07090d"></span><span style="background: #eef0f4"></span></span>
-              <b>Follow system</b><span class="muted">Midnight or Daylight</span>
+              <span class="prev split"><span style="background: #26232b"></span><span style="background: #ffffff"></span></span>
+              <b>Follow system</b><span class="muted">Soft dark or Soft light</span>
             </button>
             {#each THEMES as t (t.id)}
               <button role="radio" aria-checked={app.theme === t.id} class="theme" class:on={app.theme === t.id} onclick={() => setSetting('theme', t.id)}>
                 <span class="prev" style="background: {t.swatch[0]}">
                   <span class="pbar" style="background: {t.swatch[1]}"></span>
-                  <span class="pdot" style="background: {t.swatch[2]}; box-shadow: 0 0 10px {t.swatch[2]}"></span>
-                  <span class="pwin" style="border-color: {t.swatch[2]}; background: {t.swatch[1]}"></span>
+                  <span class="pdot" style="background: {t.swatch[2]}"></span>
+                  <span class="pwin" style="background: {t.swatch[1]}"></span>
                 </span>
                 <b>{t.name}</b><span class="muted">{t.note}</span>
               </button>
@@ -216,30 +255,67 @@
           </div>
           <span class="hint">Showing {THEMES.find((t) => t.id === shownTheme())?.name}. Right-click a project, role or chat › Theme to give it its own colour or theme.</span>
         </div>
+        <div class="field col">
+          <span class="lab">Font</span>
+          <div class="fonts" role="radiogroup" aria-label="Font">
+            {#each FONTS as f (f.id)}
+              <button role="radio" aria-checked={app.font === f.id} class="theme" class:on={app.font === f.id} onclick={() => setSetting('font', f.id)}>
+                <span class="fh" style="font-family: {f.head}, sans-serif; font-weight: {f.weight}">{f.name}</span>
+                <span class="fb" style="font-family: {f.body}, sans-serif">Ready to review 12 files</span>
+                <span class="muted">{f.note}</span>
+              </button>
+            {/each}
+          </div>
+        </div>
         <div class="field">
-          <span class="lab">Terminal text</span>
+          <span class="lab">Chat text size</span>
+          <div class="seg" use:slide role="group" aria-label="Chat text size">
+            {#each TEXT_SIZES as [v, name] (v)}<button class:on={app.textSize === v} aria-pressed={app.textSize === v} onclick={() => setSetting('textSize', v)}>{name}</button>{/each}
+          </div>
+        </div>
+        <div class="field">
+          <span class="lab">Terminal text size</span>
           <select value={app.termFont} onchange={(e) => setSetting('termFont', Number(e.currentTarget.value))}>
             {#each [11, 12, 13, 14, 15, 16, 18] as n (n)}<option value={n}>{n} px</option>{/each}
           </select>
         </div>
         <div class="field">
-          <span class="lab">Home screen</span>
-          <div class="seg">
-            <button class:on={app.homeHero} onclick={() => setSetting('homeHero', true)}>Start-a-chat box</button>
-            <button class:on={!app.homeHero} onclick={() => setSetting('homeHero', false)}>Projects only</button>
+          <span class="lab">Show agents as</span>
+          {#if app.faces !== 'dots'}<span class="cast">{#each ['Main', 'Test', 'Design'] as n (n)}<Face label={n} size={28} />{/each}</span>{/if}
+          <div class="seg" use:slide role="group" aria-label="Show agents as">
+            {#each [['chars', 'Characters'], ['letters', 'Letters'], ['dots', 'Dots only']] as [v, name] (v)}<button class:on={app.faces === v} aria-pressed={app.faces === v} onclick={() => setSetting('faces', v)}>{name}</button>{/each}
+          </div>
+        </div>
+        <span class="hint pad2">Each role gets a character from its name. Change one, or use your own picture, in the details panel on the right, under Role.</span>
+        <label class="field">
+          <span class="grow"><span class="lab">Animations</span><br /><span class="hint">Sliding switches, moving characters, page changes. Off also when your system asks for reduced motion.</span></span>
+          <input type="checkbox" checked={app.motion} onchange={(e) => setSetting('motion', e.currentTarget.checked)} />
+        </label>
+        <label class="field">
+          <span class="lab">Message box on Home</span>
+          <input type="checkbox" checked={app.homeHero} onchange={(e) => setSetting('homeHero', e.currentTarget.checked)} />
+        </label>
+        <label class="field">
+          <span class="grow"><span class="lab">The crew at work under the message box</span><br /><span class="hint">Only moves while Home is on screen.</span></span>
+          <input type="checkbox" disabled={!app.homeHero} checked={app.homeAnim} onchange={(e) => setSetting('homeAnim', e.currentTarget.checked)} />
+        </label>
+        <div class="field">
+          <span class="lab">Projects on Home</span>
+          <div class="seg" use:slide role="group" aria-label="Projects on Home">
+            <button class:on={app.homeView !== 'map'} onclick={() => setSetting('homeView', 'cards')}>Cards</button>
+            <button class:on={app.homeView === 'map'} onclick={() => setSetting('homeView', 'map')}>Map</button>
           </div>
         </div>
         <div class="field">
-          <span class="lab">Home animation</span>
-          <div class="seg">
-            <button class:on={app.homeAnim} onclick={() => setSetting('homeAnim', true)}>On</button>
-            <button class:on={!app.homeAnim} onclick={() => setSetting('homeAnim', false)}>Off</button>
+          <span class="lab">Talk</span>
+          <div class="seg" use:slide role="group" aria-label="Talk">
+            <button class:on={app.talkView !== 'lanes'} onclick={() => setSetting('talkView', 'time')}>Timeline</button>
+            <button class:on={app.talkView === 'lanes'} onclick={() => setSetting('talkView', 'lanes')}>Lanes</button>
           </div>
         </div>
-        <span class="hint pad2">The sea only moves while Home is showing and the window is visible, and stays still if your system asks for reduced motion.</span>
         <div class="field">
           <span class="lab">Sidebar</span>
-          <div class="seg">
+          <div class="seg" use:slide>
             <button class:on={app.sidebar !== 'rail'} onclick={() => app.sidebar === 'rail' && toggleSidebar()}>Full</button>
             <button class:on={app.sidebar === 'rail'} onclick={() => app.sidebar !== 'rail' && toggleSidebar()}>Icons only</button>
           </div>
@@ -247,7 +323,7 @@
       </div>
     </div>
 
-    <div class="group" id="set-account">
+    <div class="group" hidden={!on('account')}>
       <h2>Claude account</h2>
       <div class="card">
         <div class="field">
@@ -263,7 +339,7 @@
             <button class="btn small primary" disabled={signing} onclick={signIn}>{signing ? 'Waiting for the browser…' : 'Sign in'}</button>
           {/if}
         </div>
-        <span class="hint pad2">ORCA never sees or stores your login: signing in and out is Claude Code's own (<code>claude auth</code>). The sign-in page opens in your browser.</span>
+        <span class="hint pad2">Yeacrew never sees or stores your login: signing in and out is Claude Code's own (<code>claude auth</code>). The sign-in page opens in your browser.</span>
         <div class="field">
           <span class="lab">Models</span>
           <span class="hint grow right">{app.models.length ? app.models.map((m) => m.displayName ?? m.value).join(' · ') : 'not loaded yet'}</span>
@@ -278,11 +354,11 @@
           {#if claudeUpdateAvailable()}<button class="btn small primary" disabled={updating} onclick={updateClaude} title="Runs Claude Code's own `claude update`">{updating ? 'Updating…' : 'Update'}</button>{/if}
           <button class="btn small" disabled={refreshing} onclick={refreshOptions}>{refreshing ? 'Refreshing…' : 'Refresh'}</button>
         </div>
-        <span class="hint pad2">The model and agent menus use what Claude Code itself reports, so new models appear without an ORCA update. It refreshes by itself about every six hours and costs no tokens.</span>
+        <span class="hint pad2">The model and agent menus use what Claude Code itself reports, so new models appear without a Yeacrew update. It refreshes by itself about every six hours and costs no tokens.</span>
       </div>
     </div>
 
-    <div class="group" id="set-providers">
+    <div class="group" hidden={!on('providers')}>
       <h2>Other AI</h2>
       <div class="card">
         <span class="hint pad2">Run a chat on a local model (Ollama, LM Studio) or another service instead of your Claude account. Claude Code is still the tool that reads files and runs commands; only the model behind it changes. It must support tool use, and results depend on the model — small local models are much weaker than Claude. Other vendors (OpenAI, Gemini…) work through a LiteLLM-style proxy. Your Claude account is never sent to these servers.</span>
@@ -326,17 +402,17 @@
       </div>
     </div>
 
-    <div class="group" id="set-sessions">
+    <div class="group" hidden={!on('sessions')}>
       <h2>Sessions</h2>
       <div class="card">
         <div class="field">
           <span class="lab">Sessions open as</span>
-          <div class="seg">
+          <div class="seg" use:slide>
             <button class:on={app.sessionView === 'chat'} onclick={() => setSetting('sessionView', 'chat')}>Chat</button>
             <button class:on={app.sessionView !== 'chat'} onclick={() => setSetting('sessionView', 'terminal')}>Terminal</button>
           </div>
         </div>
-        <span class="hint pad2">Chat is ORCA's own view: formatted replies, tool cards with diffs, permission buttons, attachments, <code>/</code> commands and <code>@</code> files. Terminal is Claude Code itself. Each session can switch any time (Chat | Terminal in its bar).</span>
+        <span class="hint pad2">Chat is Yeacrew's own view: formatted replies, tool cards with diffs, permission buttons, attachments, <code>/</code> commands and <code>@</code> files. Terminal is Claude Code itself. Each session can switch any time (Chat | Terminal in its bar).</span>
         <div class="field col">
           <span class="lab">Permissions — new sessions start in</span>
           {#each PERM_MODES as m (m.value)}
@@ -371,7 +447,47 @@
       </div>
     </div>
 
-    <div class="group" id="set-tokens">
+    {#if on('phone')}<PhoneSettings />{/if}
+
+    <div class="group" hidden={!on('share')}>
+      <h2>Both systems</h2>
+      <div class="card">
+        <div class="field">
+          <span class="lab">Shared chats folder</span>
+          <div class="row2">
+            {#if app.share.dir}
+              <button class="btn" disabled={shareWait || app.share.busy} onclick={shareNow}>{shareWait || app.share.busy ? 'Copying…' : 'Sync now'}</button>
+              <button class="btn" disabled={shareWait} onclick={() => shareDo(() => setShare(null))}>Turn off</button>
+            {/if}
+            <button class="btn" disabled={shareWait} onclick={pickShare}>{app.share.dir ? 'Change…' : 'Choose a drive or folder…'}</button>
+          </div>
+        </div>
+        {#if app.share.dir}
+          <div class="field col">
+            <span class="mono ellipsis" title={app.share.dir}>{app.share.dir}</span>
+            <span class="hint">
+              {#if !app.share.connected}
+                <span class="err">Not connected — is the drive mounted?</span>
+              {:else}
+                <span class="ok">On</span>{shareLine}
+              {/if}
+            </span>
+          </div>
+        {/if}
+        {#each app.share.report?.conflicts ?? [] as id (id)}
+          <div class="field">
+            <span class="lab ellipsis" title={id}>{sessionTitle(id)}</span>
+            <div class="row2">
+              <button class="btn" disabled={app.share.busy} onclick={() => shareDo(() => resolveShare(id, 'mine'))}>Keep this one</button>
+              <button class="btn" disabled={app.share.busy} onclick={() => shareDo(() => resolveShare(id, 'shared'))}>Use the other one</button>
+            </div>
+          </div>
+        {/each}
+        <span class="hint pad2">For a computer with Windows and Linux: pick a drive that both can open, once on each system. Yeacrew keeps a copy of <b>every</b> Claude Code chat there and brings over what is new, at start, every 20 seconds and when you quit. Anyone who can read that drive can read the chats. A chat continued separately on both systems is never mixed: you pick a version here. A chat you delete stops being shared but stays on the other system. If a chat's folder does not exist on this system, the chat opens in your home folder.</span>
+      </div>
+    </div>
+
+    <div class="group" hidden={!on('tokens')}>
       <h2>Tokens & budgets</h2>
       <div class="card">
         <div class="field">
@@ -395,7 +511,7 @@
       </div>
     </div>
 
-    <div class="group" id="set-autotalk">
+    <div class="group" hidden={!on('autotalk')}>
       <h2>Auto-talk & teams</h2>
       <div class="card">
         <div class="field col">
@@ -418,7 +534,30 @@
       </div>
     </div>
 
-    <div class="group" id="set-keyboard">
+    <div class="group" hidden={!on('voice')}>
+      <h2>Voice</h2>
+      <div class="card">
+        <div class="field">
+          <span class="grow"><span class="lab">Talk instead of typing</span><br /><span class="hint">The microphone beside the message box. Works in 25 European languages and without internet; what you say never leaves this computer. It uses the microphone chosen in your system's sound settings.</span></span>
+          {#if voice.down}
+            <span class="nowrap">{Math.floor((voice.down.done / voice.down.total) * 100)}% of {megabytes(voice.down.total)}</span>
+            <button class="btn small" onclick={stopVoiceDownload}>Pause</button>
+          {:else if voice.ready}
+            <span class="ok">Ready</span>
+            <button class="btn small ghost" onclick={() => removeVoice().catch((e) => toast(e, true))}>Remove ({megabytes(voice.size)})</button>
+          {:else}
+            <button class="btn small primary" onclick={downloadVoice}>Download ({megabytes(voice.size)})</button>
+          {/if}
+        </div>
+        {#if voice.error}<span class="hint pad2 err">{voice.error}</span>{/if}
+        <label class="field">
+          <span class="grow"><span class="lab">Tidy up what I say</span><br /><span class="hint">Takes out "um", "uh", "hmm" and words said twice by accident.</span></span>
+          <input type="checkbox" checked={app.voiceTidy} onchange={(e) => setSetting('voiceTidy', e.currentTarget.checked)} />
+        </label>
+      </div>
+    </div>
+
+    <div class="group" hidden={!on('keyboard')}>
       <h2>Keyboard</h2>
       <div class="card">
         {#each SHORTCUTS as [k, d] (k)}<div class="field"><kbd>{k}</kbd><span class="hint grow">{d}</span></div>{/each}
@@ -426,10 +565,10 @@
       </div>
     </div>
 
-    <div class="group" id="set-data">
+    <div class="group" hidden={!on('data')}>
       <h2>Data & files</h2>
       <div class="card">
-        {#each [['Project list', `${home}/.config/agentic-sandbox/projects.json`], ['Claude Code sessions', `${home}/.claude/projects/`]] as [k, v] (k)}
+        {#each [['Project list', isWinPath(home) ? `${home}\\AppData\\Roaming\\agentic-sandbox\\projects.json` : `${home}/.config/agentic-sandbox/projects.json`], ['Claude Code sessions', `${home}/.claude/projects/`]] as [k, v] (k)}
           <div class="field"><span class="lab">{k}</span><button class="path mono ellipsis" title="Copy" onclick={() => copy(v)}>{v}</button></div>
         {/each}
         {#each app.projects as p (p.id)}
@@ -439,28 +578,29 @@
       </div>
     </div>
 
-    <div class="group" id="set-about">
+    <div class="group" hidden={!on('about')}>
       <h2>About</h2>
       <div class="card about">
         <span class="logo" aria-hidden="true"></span>
         <div>
-          <b>ORCA</b> <span class="muted">{version}</span>
-          <p class="hint">ORChestrated Agents — Claude Code sessions as roles and teams in a project, with handoffs, auto-talk and budgets. Runs locally; uses your own Claude Code login. No telemetry.</p>
+          <span class="named"><Wordmark height={26} /> <span class="muted">{version}</span></span>
+          <p class="hint">Your crew of AI agents — Claude Code sessions as roles and teams in a project, with handoffs, auto-talk and budgets. Runs locally; uses your own Claude Code login. No telemetry.</p>
         </div>
       </div>
       <div class="card about brand">
-        <img class="cb" src={shownTheme() === 'daylight' ? '/crocbyte-dark.png' : '/crocbyte-light.png'} alt="Crocbyte" />
+        <img class="cb" src={['daylight', 'soft-light'].includes(shownTheme()) ? '/crocbyte-dark.png' : '/crocbyte-light.png'} alt="Crocbyte" />
         <p class="hint grow">Made by <b>Crocbyte</b>. Free and open source under the MIT License. Built with Claude (Anthropic's AI), guided, designed and tested by Crocbyte.</p>
       </div>
       <div class="card licenses">
         <details>
           <summary>Licenses</summary>
-          <p class="hint">ORCA is released under the <b>MIT License</b> — © 2026 Crocbyte. ORCA is not affiliated with or endorsed by Anthropic; “Claude” and “Claude Code” belong to Anthropic and are used only to say what ORCA works with. It is built on these open-source projects (full list with versions: <code>THIRD_PARTY_LICENSES.md</code> in the source):</p>
+          <p class="hint">Yeacrew is released under the <b>MIT License</b> — © 2026 Crocbyte. Yeacrew is not affiliated with or endorsed by Anthropic; “Claude” and “Claude Code” belong to Anthropic and are used only to say what Yeacrew works with. It is built on these open-source projects (full list with versions: <code>THIRD_PARTY_LICENSES.md</code> in the source):</p>
           <ul class="hint">
             <li>Tauri, Svelte, Vite, xterm.js, marked — MIT</li>
             <li>Mozilla pdf.js — Apache-2.0</li>
             <li>DOMPurify — Apache-2.0 or MPL-2.0</li>
-            <li>Inter and JetBrains Mono fonts — SIL Open Font License 1.1</li>
+            <li>Speech: NVIDIA Parakeet TDT 0.6b v3 (CC BY 4.0, ONNX version by k2-fsa), sherpa-onnx (Apache-2.0) and ONNX Runtime (MIT)</li>
+            <li>Fonts (Bricolage Grotesque, Figtree, Nunito, Atkinson Hyperlegible Next, Funnel Display, Hanken Grotesk, Saira, IBM Plex Sans, Inter, JetBrains Mono) — SIL Open Font License 1.1</li>
             <li>Rust crates (serde, ureq, portable-pty, and more) — MIT, Apache-2.0, ISC, BSD, Unicode, Zlib, MPL-2.0</li>
           </ul>
         </details>
@@ -470,6 +610,12 @@
 </section>
 
 <style>
+  .named {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    color: var(--fg);
+  }
   .page {
     height: 100%;
     display: grid;
@@ -493,33 +639,31 @@
     gap: 9px;
     height: 32px;
     padding: 0 10px;
-    border-radius: 8px;
+    border-radius: var(--r-m);
     color: var(--fg-2);
     text-align: left;
   }
   .row:hover {
-    background: var(--surface-3);
+    background: var(--hover);
   }
   .row.sel {
-    background: color-mix(in srgb, var(--accent) 16%, var(--surface-3));
+    background: var(--selected);
     color: var(--fg);
   }
   .content {
     overflow-y: auto;
     padding: 22px 32px 60px;
-    scroll-behavior: smooth;
   }
   .group {
     max-width: 760px;
     margin: 0 auto 26px;
   }
   h2 {
-    font-size: 15px;
-    font-weight: 650;
+    font: var(--head-w) var(--t-xl)/1.3 var(--head);
     margin: 0 0 8px 4px;
   }
   .warnt {
-    color: var(--warn, #e0a030);
+    color: var(--warn);
   }
   .right {
     text-align: right;
@@ -533,7 +677,7 @@
     display: flex;
     flex-direction: column;
     gap: 3px;
-    font-size: 12px;
+    font-size: var(--t-s);
     color: var(--fg-2);
     width: 100%;
   }
@@ -542,15 +686,14 @@
     width: 100%;
   }
   .ok {
-    color: var(--good, #4caf7a);
+    color: var(--ok);
   }
   .err {
-    color: var(--bad, #e5534b);
+    color: var(--err);
   }
   .card {
-    border-radius: 14px;
+    border-radius: var(--r-l);
     background: var(--surface);
-    border: 1px solid var(--line);
     overflow: hidden;
   }
   .field {
@@ -583,7 +726,7 @@
     max-width: 220px;
   }
   .hint {
-    font-size: 12px;
+    font-size: var(--t-s);
     color: var(--muted);
     line-height: 1.5;
   }
@@ -605,7 +748,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12.5px;
+    font-size: var(--t-m);
     color: var(--fg-2);
   }
   .mini input {
@@ -628,25 +771,42 @@
     align-items: flex-start;
     gap: 2px;
     padding: 8px;
-    border-radius: 12px;
-    border: 1px solid var(--line-2);
+    border-radius: var(--r-l);
+    border: 2px solid transparent;
     background: var(--surface-2);
     text-align: left;
-    font-size: 12.5px;
+    font-size: var(--t-m);
+  }
+  .fonts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 10px;
+  }
+  .fonts .theme {
+    padding: 12px 14px;
+    gap: 3px;
+  }
+  .fh {
+    font-size: 19px;
+    line-height: 1.25;
+  }
+  .cast {
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
   }
   .theme .muted {
-    font-size: 11px;
+    font-size: var(--t-xs);
   }
   .theme.on {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 1px var(--accent), 0 0 18px color-mix(in srgb, var(--accent) 25%, transparent);
+    border-color: var(--fg-2);
   }
   .prev {
     position: relative;
     display: block;
     width: 100%;
     height: 62px;
-    border-radius: 8px;
+    border-radius: var(--r-m);
     margin-bottom: 6px;
     overflow: hidden;
     border: 1px solid rgb(128 128 128 / 0.25);
@@ -678,11 +838,10 @@
     top: 14px;
     width: 52%;
     height: 32px;
-    border-radius: 5px;
-    border: 1px solid;
+    border-radius: var(--r-s);
   }
   .path {
-    font-size: 11.5px;
+    font-size: var(--t-s);
     color: var(--fg-2);
     max-width: 480px;
     text-align: right;
@@ -691,9 +850,9 @@
     color: var(--accent-fg);
   }
   kbd {
-    font: 11px var(--mono);
+    font: var(--t-xs) var(--mono);
     padding: 2px 6px;
-    border-radius: 5px;
+    border-radius: var(--r-s);
     border: 1px solid var(--line-2);
     white-space: nowrap;
   }
@@ -707,7 +866,7 @@
     width: 48px;
     height: 48px;
     flex: none;
-    background: url('/orca-mark.svg') center / contain no-repeat;
+    background: url('/yeacrew-mark.svg') center / contain no-repeat;
   }
   .about p {
     margin: 4px 0 0;

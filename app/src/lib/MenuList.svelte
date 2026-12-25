@@ -128,8 +128,8 @@
     max-height: calc(100vh - 12px);
     overflow-y: auto;
     padding: 5px;
-    border-radius: 11px;
-    background: var(--surface);
+    border-radius: var(--r-l);
+    background: var(--surface-2);
     border: 1px solid var(--line-2);
     box-shadow: var(--shadow);
     user-select: none;
@@ -141,8 +141,8 @@
     width: 100%;
     height: 28px;
     padding: 0 8px;
-    border-radius: 7px;
-    font-size: 12.5px;
+    border-radius: var(--r-m);
+    font-size: var(--t-m);
     color: var(--fg-2);
     text-align: left;
     outline: none;
@@ -150,7 +150,7 @@
   .mi:hover:not(:disabled),
   .mi:focus-visible,
   .mi.on {
-    background: var(--surface-3);
+    background: var(--hover);
     color: var(--fg);
   }
   .mi.danger {
@@ -177,7 +177,7 @@
     text-overflow: ellipsis;
   }
   .hint {
-    font-size: 11px;
+    font-size: var(--t-xs);
     color: var(--muted);
     max-width: 120px;
     overflow: hidden;
@@ -195,7 +195,7 @@
   }
   .mhead {
     padding: 4px 8px 5px;
-    font-size: 11px;
+    font-size: var(--t-xs);
     color: var(--muted);
   }
   .prev {

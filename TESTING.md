@@ -1,4 +1,4 @@
-# ORCA — Testing
+# Yeacrew — Testing
 
 ## 1. Automated tests
 
@@ -12,7 +12,7 @@ or separately:
 
 | Command (in `app/`) | What it covers | Count |
 |---|---|---|
-| `npm test` | UI logic (`src/lib/logic.js`) incl. ORCA: board status, flow order, tile pages, link geometry, question detection, auto-talk gate + ask rule, accents; node status, link lookup, project hints, launch args, role paste, canvas links/graph, chat sub-cards, overview, handoff messages/badges, tokens/budgets, node model + subagent launch args, presets, per-subagent usage, fuzzy switcher + shortcuts, auto links, templates, auto-deliver rules, budget-aware prompts/nudges, tab order, formatting | 74 |
+| `npm test` | UI logic (`src/lib/logic.js`) incl. Yeacrew: board status, flow order, tile pages, link geometry, question detection, auto-talk gate + ask rule, accents; node status, link lookup, project hints, launch args, role paste, canvas links/graph, chat sub-cards, overview, handoff messages/badges, tokens/budgets, node model + subagent launch args, presets, per-subagent usage, fuzzy switcher + shortcuts, auto links, templates, auto-deliver rules, budget-aware prompts/nudges, tab order, formatting | 74 |
 | `cd src-tauri && cargo test` | Backend: storage (budgets, subagents/model, notes, archive, auto links, project + app settings), history + token counting, chat preview + full-text search, delete-to-Trash, live detection, handoffs, terminal decoding | 127 |
 | `cd src-tauri && cargo test -- --ignored --nocapture` | Prints History + token rows, and times search/preview, on **your real** chats (read-only) | 3 |
 
@@ -67,7 +67,46 @@ storage tests point the registry at that folder instead of `~/.config/agentic-sa
 
 ## 2. Manual checklist (UI)
 
-### ORCA 1.9 (right-click menus, own themes)
+### Yeacrew 2.7.1
+- [ ] Edit a sent message: one chat stays in the list, with "1 earlier version" under it; opening an old one shows "Open the newest"
+- [ ] Opening a chat does not change its time in the lists
+
+### Yeacrew 2.7 (crews, skills & rules)
+- [ ] Home › Crew: describe a job, Plan my crew, Change something, Start; it works alone, hands over, stops at the end
+- [ ] Pause and Go on in the top bar; the daily limit stops the crew
+- [ ] Crews: save a project as a crew, use it in another folder, share it, open the file again (also on the other system)
+- [ ] Skills & rules: add a rule, switch a skill off, limit one to a role (only that role's new chats have it), add from a GitHub link, delete
+- [ ] Windows and Linux: a rule, a skill and a crew made on one side are there on the other after opening Yeacrew
+- [ ] A new agent file brings the question "Add it to a crew?"; as a role and as a helper
+
+### Yeacrew 2.5 (was 1.14: follow on phone, phone lock)
+- [ ] Phone button in a chat's bar: set up the lock (scan, type a code), the chat reopens in Terminal and shows in the Claude app as Locked
+- [ ] From the phone: a message without a code is refused; with a code it works; `lock` locks; a used code is refused
+- [ ] Locked: Allow / Deny still work, a finished job and "tell me every 10 minutes" still report
+- [ ] Lock / Unlock / Stop following in Yeacrew; Terminal > Chat stops following; closing Yeacrew locks everything
+- [ ] A handoff to a locked chat waits and goes out after unlocking
+- [ ] Windows: all of it (never tried yet; notes from live progress may wait until unlocked there)
+
+### Yeacrew 1.13.1 (stay awake for the phone)
+- [ ] Settings › Phone & admin › Stay awake for my phone: plugged in and idle, the computer does not go to sleep; on battery it does as usual; closing Yeacrew ends it
+- [ ] Windows: same (never tried yet)
+
+### Yeacrew 1.13 (voice, separate chat buttons)
+- [ ] Microphone beside the message box: talk, Done, the text appears at the cursor and is not sent by itself; Esc throws it away
+- [ ] Say "um", "hmm" and repeat a word: they are gone (Settings › General › Voice turns this off)
+- [ ] Muted microphone: a message says so
+- [ ] Model, effort, permissions and context each have their own button; in a narrow pane effort and permissions are icons
+- [ ] Windows: builds with the speech library, microphone works (never tried yet)
+
+### Yeacrew 1.12 (Soft redesign)
+- [ ] First start after the update: Soft theme, all projects, chats and tabs still there
+- [ ] Settings › General: each theme, font, chat text size and "Show agents as" applies at once and survives a restart
+- [ ] Animations off: nothing moves; on: switches slide, the character of a working chat looks around
+- [ ] Details panel › Role: another character and an own picture show everywhere the role does
+- [ ] Home: Cards / Map; what needs you comes first under Continue
+- [ ] Talk: Timeline / Lanes
+
+### Yeacrew 1.9 (right-click menus, own themes)
 - [ ] Right-click a chat (sidebar, tab, Home recent, All sessions), a project, a role (sidebar + board), chat text, a text box, the terminal: a fitting menu opens; Escape or a click elsewhere closes it
 - [ ] Theme: a colour, a custom colour and a full theme apply at once and are still there after a restart; "Same as the app" clears it
 - [ ] A chat without its own theme takes its role's, then its project's; split panes can each have a different one
@@ -75,8 +114,8 @@ storage tests point the registry at that folder instead of `~/.config/agentic-sa
 - [ ] Rename and Delete (asks first, goes to the Trash; an open chat must be closed first)
 - [ ] Copy button: inside a one-line code block, and rides down a long one without leaving it
 
-### ORCA 1.0 (2026-12-18) — the redesign
-- [ ] `orca` / ORCA in the app menu opens on Projects (cards in project colours, live status, tokens today)
+### Yeacrew 1.0 (2026-12-18) — the redesign
+- [ ] `yeacrew` / Yeacrew in the app menu opens on Projects (cards in project colours, live status, tokens today)
 - [ ] Sidebar: Library (All / Unlinked / Archived), Projects → roles with status dots and ✉ badges; drag a Library session onto a role links it
 - [ ] Toolbar: Focus | Board; on Board: Free / 1 / 2 / 3 / 2×2; Jump to anything (Ctrl+Shift+K); inspector toggle
 - [ ] Focus: role header + status, the role's sessions as tabs (✕ stops one), ＋ new session, handoff banner (Read / Deliver), usage footer
@@ -92,7 +131,7 @@ storage tests point the registry at that folder instead of `~/.config/agentic-sa
 Run before calling a phase done. Mark ✅ / ❌ and note what happened.
 
 ### Startup
-- [ ] App opens from the menu and from `orca` in a terminal
+- [ ] App opens from the menu and from `yeacrew` in a terminal
 - [ ] History shows all chats with titles, "N chats · M unlinked"
 - [ ] With the drive holding a project unmounted: app still opens; affected project shows "Can't read folder"
 
@@ -222,10 +261,40 @@ Run before calling a phase done. Mark ✅ / ❌ and note what happened.
 | 2026-11-21 | Phases 6–8 (navigation, organising, budget-aware + settings) | 74 JS + 127 Rust pass | pending | search/preview timed on real data |
 | 2026-11-26 | Fix: trust question (project + home folders) + session markers | 82 JS + 128 Rust pass | pending | probed real claude: default choice is "No, exit" in both kinds → app sends ↓ then Enter |
 | 2026-11-26 | Phases 6–8 user test + changes | 84 JS + 128 Rust pass | user: all working except preview (removed) and too many shortcuts (cut to Ctrl+Shift+K) | tabs now browser-style |
-| 2026-12-18 | ORCA 1.0 redesign | 94 JS + 132 Rust pass | self-tested in the real app (xdotool + screenshots); user test pending | found + fixed: auto-delivery never received the ⚡ flag |
-| 2026-12-18 | ORCA 1.1 (home board, settings page, themes, teams, Talk) | 107 JS + 141 Rust pass | self-tested in isolated window + live Android team run (Product→Creative done, paused at cap) | found + fixed: stale "asking" after trust prompt, heredoc permission prompts, Talk ordering, overlapping reverse links, rail blanked the centre |
-| 2026-12-19 | ORCA 1.2 (attachments, one-line labels, Talk lanes+chat, brief notes) | 115 JS + 144 Rust pass | self-tested: paste text/image, Attach, Talk sync | found + fixed: plain Ctrl+V went to Claude (needs xclip), webview readText empty, lane widths, agents' wrong heading times; drop-from-file-manager untested |
-| 2026-12-19 | ORCA 1.3 (chat UI default + Chat/Terminal switch, right-angle links) | 128 JS + 147 Rust pass | self-tested live with a Haiku session: permission, tools, markdown, image paste, view switching, Board window, routed links | fixed: chat opened mid-history, long composer hint, pasted-image chip names |
-| 2026-12-19 | ORCA 1.3.1 (7 fixes from the Android run) | 132 JS + 147 Rust pass | checked in app: old-message cards, hover ✕, status.json | permission-wait title not triggered live |
-| 2026-12-20 | ORCA 1.4 (tab strip, split view, model/effort/mode pickers, usage bars, suggestions, edit prompt, file viewer, auto-scroll) | 147 JS + 150 Rust pass | self-tested live (Haiku): / and @ menus, suggestions, edit→fork, drag tab→split right, 2×2, Auto mode write, effort high, MD + PDF viewer | fixed: blank model label, scroll lost after moving a chat, HTML5 drag didn't work (now pointer drag), layout ‘one’ stayed in split, single ~ strikethrough, pdf.js destroy |
-| 2026-12-23 | ORCA 1.9.0 (right-click menus, own themes, open in split, Copy button) | 164 JS + 155 Rust pass | self-tested in the isolated window | fixed: terminal right-click pasted at once, Enter in a confirm dialog, cut-off dialog buttons, empty page after closing a tab |
+| 2026-12-18 | Yeacrew 1.0 redesign | 94 JS + 132 Rust pass | self-tested in the real app (xdotool + screenshots); user test pending | found + fixed: auto-delivery never received the ⚡ flag |
+| 2026-12-18 | Yeacrew 1.1 (home board, settings page, themes, teams, Talk) | 107 JS + 141 Rust pass | self-tested in isolated window + live Android team run (Product→Creative done, paused at cap) | found + fixed: stale "asking" after trust prompt, heredoc permission prompts, Talk ordering, overlapping reverse links, rail blanked the centre |
+| 2026-12-19 | Yeacrew 1.2 (attachments, one-line labels, Talk lanes+chat, brief notes) | 115 JS + 144 Rust pass | self-tested: paste text/image, Attach, Talk sync | found + fixed: plain Ctrl+V went to Claude (needs xclip), webview readText empty, lane widths, agents' wrong heading times; drop-from-file-manager untested |
+| 2026-12-19 | Yeacrew 1.3 (chat UI default + Chat/Terminal switch, right-angle links) | 128 JS + 147 Rust pass | self-tested live with a Haiku session: permission, tools, markdown, image paste, view switching, Board window, routed links | fixed: chat opened mid-history, long composer hint, pasted-image chip names |
+| 2026-12-19 | Yeacrew 1.3.1 (7 fixes from the Android run) | 132 JS + 147 Rust pass | checked in app: old-message cards, hover ✕, status.json | permission-wait title not triggered live |
+| 2026-12-20 | Yeacrew 1.4 (tab strip, split view, model/effort/mode pickers, usage bars, suggestions, edit prompt, file viewer, auto-scroll) | 147 JS + 150 Rust pass | self-tested live (Haiku): / and @ menus, suggestions, edit→fork, drag tab→split right, 2×2, Auto mode write, effort high, MD + PDF viewer | fixed: blank model label, scroll lost after moving a chat, HTML5 drag didn't work (now pointer drag), layout ‘one’ stayed in split, single ~ strikethrough, pdf.js destroy |
+| 2026-12-23 | Yeacrew 1.9.0 (right-click menus, own themes, open in split, Copy button) | 164 JS + 155 Rust pass | self-tested in the isolated window | fixed: terminal right-click pasted at once, Enter in a confirm dialog, cut-off dialog buttons, empty page after closing a tab |
+| 2026-12-25 | Yeacrew 1.11.0 (calmer UI, phone access, admin visits) | 175 JS + 186 Rust pass | self-tested on Windows: pairing, permission from the phone with the window minimised, double answer, folder limits, admin visit, terminal, file edit, photo, offline | fixed: Yeacrew stayed running when closed with a starting terminal; restart of a just-begun chat; not tested: real phone + Tailscale, everything on Linux |
+| 2026-12-25 | Yeacrew 1.11.0 on Linux | 175 JS + 186 Rust pass | self-tested: chat, menus, sharing both ways, delete, phone server refuses unknown phones | not tested: admin password / root terminal, real phone + Tailscale |
+| 2026-12-25 | Yeacrew 2.7.2 (tokens counted once after an edit) | 203 JS + 232 Rust pass | totals of six real days equal an independent count; 416 replies were counted twice before | team member limit after an edit only by reading the code; Windows |
+| 2026-12-25 | Yeacrew 2.7.1 (versions of an edited chat, real times) | 203 JS + 231 Rust pass | in a separate window with a copy of the real chats: 12 files = 7 in the list + 5 folded; times stay after opening | Windows |
+| 2026-12-25 | Yeacrew 2.7.0 (crews, skills & rules) | 202 JS + 229 Rust pass | self-tested on Linux in a separate window: planner, three real crew runs alone, save / share / open a crew, skill for one role, GitHub link (20 skills), rules, new agent question, delete, dark + light | fixed: the first role of a new crew did not know its handoff file; two sheets that did not open or save; Trash on another disk. Not tested: Windows, both systems for real |
+| 2026-12-25 | Yeacrew 1.14.0 (follow on phone, phone lock) | 187 JS + 204 Rust pass | in the app with real Remote Control: setup by QR, codes, live progress, finished and failed job, timer while locked, held handoff, split. 82 real notes replayed: 0 tampered copies let through | the user's phone with this build, Windows |
+| 2026-12-25 | Yeacrew 1.13.1 (stay awake) | 186 JS + 190 Rust pass | Cinnamon registers and drops the request: on, off, restart, crash | a real idle period and Windows not tried |
+| 2026-12-25 | Yeacrew 1.13.0 (voice input, separate chat buttons) | 186 JS + 188 Rust pass | self-tested on Linux with a virtual microphone and recorded speech: real download, recording, text, Esc, silent microphone, memory given back (944 → 47 MB) | not tried on Windows; no real voice yet |
+| 2026-12-25 | Yeacrew 1.12.0 (Soft redesign, characters, fonts, animations) | 182 JS + 186 Rust pass | self-tested on Linux (Xvfb): all screens dark + light, 960 px wide, live chat with a permission, animations on/off; phone page with a stand-in connection only | fixed: a chat set to Ask opened its Terminal in auto mode (the mode is now always passed); loops use stepped animation: a working chat went from 47% to 18% of one core with software drawing |
+
+## Phone & admin (1.11)
+
+- [ ] Settings › Phone & admin › On, Connect (Tailscale) → the address is shown; Add a phone → scan → the phone shows your chats.
+- [ ] Phone on mobile data (Wi-Fi off): send a message, it appears in the Yeacrew window at once, and the reply on both.
+- [ ] Claude asks for permission → card under "Needs you" with the full command; Allow on the phone removes it in the window too, and the other way round.
+- [ ] Minimise the Yeacrew window for ten minutes → the phone still updates.
+- [ ] Laptop asleep → the phone says "Computer not reachable", buttons are off, and it reconnects by itself later.
+- [ ] Remove the phone in Settings → it asks for a code at once.
+- [ ] Linux: set the admin password (wrong sudo password is refused) → on the phone open a visit, read `/etc/shadow`, edit a test file in `/etc` (owner and mode stay the same, copy in `/var/backups/yeacrew`), root terminal shows `#`.
+- [ ] Linux: press End while a root terminal runs `sleep 999` → the terminal closes and `ps` shows no leftover root shell.
+- [ ] Ten wrong passwords → locked; "Allow again" in the window lifts it.
+
+## Both systems (1.10)
+
+- [ ] Windows: Settings › Both systems › choose the shared drive → "On", number of chats, `Yeacrew-chats` appears on the drive.
+- [ ] Linux: choose the same drive → chats from Windows appear in the sidebar under the right folder.
+- [ ] Continue a Windows chat on Linux, quit Yeacrew, boot Windows → the new messages are there and the chat goes on.
+- [ ] A role made on Linux opens on Windows (project on the shared drive), and back.
+- [ ] Start Yeacrew with the drive not mounted → one message, everything else works.
+- [ ] Delete a shared chat → it does not come back after Sync now.

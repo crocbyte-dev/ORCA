@@ -202,8 +202,11 @@ fn delete_moves_everything_of_the_chat_to_trash_with_restore_info() {
     assert!(trash.join(format!("files/{ID_A}.jsonl")).exists(), "recoverable from Trash");
     assert!(trash.join(format!("files/{ID_A}/subagents/agent-1.jsonl")).exists());
     let info = std::fs::read_to_string(trash.join(format!("info/{ID_A}.jsonl.trashinfo"))).unwrap();
-    assert!(info.starts_with("[Trash Info]\nPath=/"));
-    assert!(info.contains(&format!("/.claude/projects/-home-u/{ID_A}.jsonl\n")));
+    // this Trash format is only used on Linux; Windows has its Recycle Bin
+    if cfg!(unix) {
+        assert!(info.starts_with("[Trash Info]\nPath=/"));
+        assert!(info.contains(&format!("/.claude/projects/-home-u/{ID_A}.jsonl\n")));
+    }
     assert!(info.contains("DeletionDate=20"));
 }
 

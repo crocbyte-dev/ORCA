@@ -7,7 +7,7 @@
     app, currentProject, currentRole, roleStatus, saveAgents, saveBudget, overrideToday, reapplyLimit, setLinkAuto,
     deliverToNode, askForHandoff, renameNode, deleteNode, nodeBudget, nodeAgentUsage, cacheWeight, setPref,
     sendRoleToChat, refreshProjects, setBudgetAware, removeProject, toast, linksOf, setTeamSize, teamMemberIds,
-    sessionStatus, sessionBudget, showMember, openNode, openSession, setLeadModel,
+    sessionStatus, sessionBudget, showMember, openNode, openSession, setLeadModel, setLook,
   } from './state.svelte.js';
   import {
     modelChoices, ACCENTS, fmtTokens, parseTokens, effective, shortModel, STATUS_LABEL, isTeam, teamSize,
@@ -15,6 +15,9 @@
   } from './logic.js';
   import TokenChart from './TokenChart.svelte';
   import Icon from './Icon.svelte';
+  import Face from './Face.svelte';
+  import { FACES, FACE_IDS, faceFor, resolveFace } from './faces.js';
+  import { slide } from './motion.js';
 
   const project = $derived(currentProject());
   const node = $derived(currentRole());
@@ -89,6 +92,33 @@
     }, 600);
   }
 
+  // ---- the role's character: one of the eight, or your own picture (shrunk to 128 px and kept in Yeacrew's settings)
+  const savedFace = $derived(node ? app.looks[`r:${node.id}`]?.face ?? null : null);
+  const ownPicture = $derived(!!savedFace && !!resolveFace(savedFace).src);
+  let picker = $state(null);
+  const setFace = (face) => setLook('role', node.id, { face });
+  async function pickPicture(e) {
+    const file = e.currentTarget.files?.[0];
+    const id = node.id;
+    e.currentTarget.value = '';
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = c.height = 128;
+      const side = Math.min(img.naturalWidth, img.naturalHeight);
+      c.getContext('2d').drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 128, 128);
+      setLook('role', id, { face: c.toDataURL('image/png') });
+    } catch {
+      toast('That file could not be read as a picture.', true);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
   // ---- project settings
   let pname = $state('');
   $effect(() => {
@@ -115,7 +145,7 @@
 
 {#if project}
   <aside class="insp" style="--accent: {projectLook(project).colour}" aria-label="Inspector">
-    <div class="seg tabs" role="tablist">
+    <div class="seg tabs" use:slide role="tablist">
       {#each tabs as [id, name] (id)}
         <button role="tab" aria-selected={app.inspectorTab === id} class:on={app.inspectorTab === id} onclick={() => (app.inspectorTab = id)}>{name}</button>
       {/each}
@@ -136,15 +166,15 @@
               <button role="radio" aria-checked={project.accent === c} aria-label="Colour {i + 1}" class="sw" class:on={project.accent === c} style="background: {c}" onclick={() => setAccent(c)}></button>
             {/each}
           </div>
-          <span class="muted small">Used on this project's panels, links and in the sidebar. The first one follows the theme.</span>
+          <span class="muted small">Used for this project's dot, tab line, main button and characters. The first one follows the theme.</span>
         </section>
         <section>
           <label class="check"><input type="checkbox" checked={!!project.budgetAware} onchange={(e) => setBudgetAware(project, e.currentTarget.checked)} /> Budget-aware roles</label>
           <span class="muted small">Roles with a daily budget are told about it and get check messages at 50 / 80 / 95 %.</span>
         </section>
         <section class="actions">
-          <button class="btn" onclick={() => (app.templatePick = project)}><Icon name="sparkle" size={14} /> Add a template…</button>
-          <button class="btn danger" onclick={() => removeProject(project)}>Remove from ORCA</button>
+          <button class="btn" onclick={() => (app.templatePick = project)}><Icon name="sparkle" size={14} /> Add a crew…</button>
+          <button class="btn danger" onclick={() => removeProject(project)}>Remove from Yeacrew</button>
         </section>
       {:else if app.inspectorTab === 'notes'}
         <section class="grow">
@@ -156,13 +186,28 @@
         <p class="empty">Pick a role (sidebar or Board) to see its details here.</p>
       {:else if app.inspectorTab === 'role'}
         <div class="who">
-          <span class="dot {st}"></span>
-          <span class="name" title={node.label}>{node.label}</span>
-          <span class="muted small nowrap">{STATUS_LABEL[st]}</span>
+          <Face label={node.label} id={node.id} status={st} size={44} />
+          <span class="nm"><span class="name" title={node.label}>{node.label}</span><span class="muted small nowrap">{STATUS_LABEL[st]}</span></span>
           <span class="spacer"></span>
           <button class="icon sm" title="Rename role" aria-label="Rename role" onclick={() => renameNode(project, node)}><Icon name="edit" size={13} /></button>
           <button class="icon sm" title="Delete role (sessions are kept)" aria-label="Delete role" onclick={() => deleteNode(project, node)}><Icon name="trash" size={13} /></button>
         </div>
+
+        <section>
+          <span class="cap">Character</span>
+          <div class="pick" role="radiogroup" aria-label="Character of {node.label}">
+            {#each FACE_IDS as id (id)}
+              {@const on = !ownPicture && resolveFace(savedFace, node.label).id === id}
+              <button role="radio" aria-checked={on} class:on title="{FACES[id].name}{faceFor(node.label) === id ? ' (automatic)' : ''}" aria-label={FACES[id].name} onclick={() => setFace(faceFor(node.label) === id ? null : id)}><Face show={id} size={28} /></button>
+            {/each}
+            {#if ownPicture}<button role="radio" aria-checked="true" class="on" title="Your picture" aria-label="Your picture"><Face show={savedFace} size={28} /></button>{/if}
+          </div>
+          <div class="row-btns">
+            <button class="btn small" onclick={() => picker.click()}>Own picture…</button>
+            {#if savedFace}<button class="btn small ghost" onclick={() => setFace(null)}>Back to automatic</button>{/if}
+          </div>
+          <input class="hide" type="file" accept="image/png,image/jpeg,image/webp" bind:this={picker} onchange={pickPicture} tabindex="-1" aria-hidden="true" />
+        </section>
 
         <section>
           <span class="cap">Instructions</span>
@@ -176,7 +221,7 @@
         <section>
           <div class="between">
             <span class="cap">Team</span>
-            <div class="seg" role="group" aria-label="Sessions in this role">
+            <div class="seg" use:slide role="group" aria-label="Sessions in this role">
               {#each Array.from({ length: MAX_TEAM }) as _, i (i)}
                 <button class:on={teamSize(node) === i + 1} onclick={() => setTeamSize(project, node, i + 1)} title={i ? `${i + 1} sessions work together` : 'One session'}>{i + 1}</button>
               {/each}
@@ -242,7 +287,7 @@
               {/if}
             </div>
           {:else}
-            <span class="muted small">No links. On the Board, drag ››› from one role onto another.</span>
+            <span class="muted small">No links. On the Board, drag the arrow from one role onto another.</span>
           {/each}
         </section>
 
@@ -256,7 +301,7 @@
           {#if limited}
             <div class="row-btns">
               <input class="limit" bind:value={limitText} placeholder="200k" aria-label="Tokens per day" />
-              <div class="seg" role="group" aria-label="At the limit">
+              <div class="seg" use:slide role="group" aria-label="At the limit">
                 <button class:on={mode === 'warn'} onclick={() => (mode = 'warn')}>Warn</button>
                 <button class:on={mode === 'block'} onclick={() => (mode = 'block')}>Block</button>
               </div>
@@ -288,7 +333,7 @@
             <option value={0.1}>10%</option><option value={0.25}>25%</option><option value={1}>100%</option>
           </select>
         </label>
-        <p class="muted small">Re-reading the cached conversation is far cheaper than new tokens, so it counts less. These are ORCA's own budgets; your subscription limit is shared by every session.</p>
+        <p class="muted small">Re-reading the cached conversation is far cheaper than new tokens, so it counts less. These are Yeacrew's own budgets; your subscription limit is shared by every session.</p>
       {/if}
     </div>
   </aside>
@@ -339,9 +384,37 @@
     overflow: hidden;
     text-overflow: ellipsis;
     min-width: 0;
-    font: 600 13px var(--mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font: var(--head-w) var(--t-m) var(--head);
+  }
+  .nm {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.3;
+  }
+  .nm .name {
+    font-size: var(--t-l);
+  }
+  .pick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .pick button {
+    padding: 6px;
+    border-radius: var(--r-m);
+    border: 2px solid transparent;
+    line-height: 0;
+  }
+  .pick button:hover {
+    background: var(--hover);
+  }
+  .pick .on {
+    border-color: var(--fg-2);
+    background: var(--surface-2);
+  }
+  .hide {
+    display: none;
   }
   .spacer,
   .grow {
@@ -349,11 +422,11 @@
     min-width: 0;
   }
   .small {
-    font-size: 11.5px;
+    font-size: var(--t-s);
   }
   textarea {
     resize: vertical;
-    font: 12.5px/1.5 var(--mono);
+    font: var(--t-m)/1.5 var(--mono);
   }
   textarea.role {
     min-height: 120px;
@@ -385,7 +458,7 @@
     gap: 6px;
     min-height: 32px;
     padding: 3px 4px 3px 9px;
-    border-radius: 8px;
+    border-radius: var(--r-m);
     background: var(--surface-2);
     border: 1px solid var(--line);
   }
@@ -438,10 +511,9 @@
     flex-wrap: wrap;
   }
   .sw {
-    width: 24px;
-    height: 24px;
-    border-radius: 7px;
-    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.15);
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
   }
   .sw.theme {
     background: conic-gradient(var(--theme-accent) 0 50%, var(--surface-3) 0);
@@ -453,7 +525,7 @@
   .tbl {
     width: 100%;
     border-collapse: collapse;
-    font: 11.5px var(--mono);
+    font: var(--t-s) var(--mono);
     font-variant-numeric: tabular-nums;
   }
   .tbl th {

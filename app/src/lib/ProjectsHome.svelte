@@ -1,14 +1,16 @@
 <script>
-  // Home: a whiteboard of projects. Each project is a window with a live mini-map of its roles and links;
-  // "Needs you" lists every session across projects that is waiting for you, needs attention or has mail.
+  // Home: the message box, "Continue" (whatever needs you first, then your latest chats) and your projects —
+  // as plain cards, or as the draggable map with a live mini-map of each project's roles and links.
   import {
     app, openProject, addProject, unreadTotal, unreadFor, projectToday, roleStatus, autoTalkOf, loadHomeGraphs, pref,
     setPref, selectRole, teamMemberIds, sessionStatus, activeSession, openSession, markSeen, isAsking,
-    openNewChat, linkOf, isArchived, liveOf, ago,
-    projectLook, sessionLook,
+    linkOf, isArchived, isEarlier, liveOf, ago,
+    projectLook, sessionLook, setSetting, chatDot,
   } from './state.svelte.js';
-  import { tildePath, fmtTokens, boardPos, BAR, WIN, isTeam, teamSize, memberName, STATUS_COLOR, plural } from './logic.js';
+  import { tildePath, fmtTokens, boardPos, BAR, WIN, isTeam, teamSize, memberName, STATUS_COLOR } from './logic.js';
   import Icon from './Icon.svelte';
+  import Face from './Face.svelte';
+  import { slide } from './motion.js';
   import HomeStart from './HomeStart.svelte';
 
   const CARD = { w: 380, h: 290 };
@@ -132,53 +134,100 @@
     setPref('homePos', pos);
     setPref('homePan', pan);
   }
-  // 1.5: the latest sessions anywhere (project or not), to jump straight back in
-  const recentChats = $derived(
-    [...app.history]
-      .filter((h) => !isArchived(h.id) && h.cwd)
-      .sort((a, b) => (b.mtime ?? 0) - (a.mtime ?? 0))
-      .slice(0, 8)
-      .map((h) => ({ h, link: linkOf(h.id), live: liveOf(h.id) })),
-  );
+  // "Continue": what needs you, then the latest chats anywhere — at least three cards
+  const SAYS = { attention: 'Stopped with an error', asking: 'Asks you something', waiting: 'Replied' };
+  const DOTS = { waiting: 'waiting', replied: 'waiting', working: 'working', idle: 'idle' };
+  const next = $derived.by(() => {
+    const out = needs.map((x) => ({
+      key: 'n' + x.p.id + x.n.id + (x.sid ?? 'mail'), id: x.sid, look: x.n.id, label: x.n.label, title: x.who, where: x.p.name,
+      colour: projectLook(x.p).colour, face: x.st === 'attention' ? 'attention' : 'waiting', need: true,
+      says: x.st === 'mail' ? `${x.mail} handoff${x.mail === 1 ? '' : 's'} to read` : SAYS[x.st], open: () => openNeed(x),
+    }));
+    const recent = app.history
+      .filter((h) => h.cwd && !isArchived(h.id) && !isEarlier(h.id) && !out.some((o) => o.id === h.id))
+      .sort((a, b) => (b.lastAt ?? 0) - (a.lastAt ?? 0));
+    for (const h of recent) {
+      const l = linkOf(h.id);
+      const d = chatDot(h.id);
+      if (out.length >= 3 && !(d === 'waiting' || d === 'replied')) {
+        if (out.length >= 6 || !d) break;
+      }
+      out.push({
+        key: h.id, id: h.id, look: l?.node.id, label: l?.node.label ?? '', title: h.title, colour: sessionLook(h.id).colour,
+        where: l ? `${l.project.name} › ${l.node.label}` : tildePath(h.cwd, app.home), face: DOTS[d] ?? 'off',
+        need: d === 'waiting' || d === 'replied', says: d === 'working' ? 'Working' : d === 'waiting' ? 'Needs you' : d === 'replied' ? 'Replied' : ago(h.lastAt),
+        open: () => openSession(h.id, h.cwd),
+      });
+      if (out.length >= 9) break;
+    }
+    return out;
+  });
+  const isMap = $derived(app.homeView === 'map');
   const working = (p) => p.nodes.filter((n) => roleStatus(n) === 'working').length;
   const waiting = (p) => p.nodes.filter((n) => roleStatus(n) === 'waiting').length;
 </script>
 
-<section class="home">
-  <header class="strip" aria-label="Needs you">
-    <span class="cap">Needs you</span>
-    <div class="chips">
-      {#each needs as x (x.p.id + x.who + x.st)}
-        <button class="need {x.st}" style="--accent: {projectLook(x.p).colour}" onclick={() => openNeed(x)} title="{x.p.name} › {x.who}">
-          {#if x.st === 'mail'}<Icon name="mail" size={13} />{:else}<span class="dot {x.st === 'asking' ? 'attention' : x.st}"></span>{/if}
-          <span class="pn">{x.p.name}</span><span class="sep">›</span>{x.who}
-          <span class="what">{x.st === 'attention' ? 'needs attention' : x.st === 'asking' ? 'asks you something' : x.st === 'mail' ? `${x.mail} handoff${x.mail === 1 ? '' : 's'}` : 'replied'}</span>
-        </button>
-      {:else}
-        <span class="calm"><span class="dot"></span> Nothing needs you right now.</span>
-      {/each}
-    </div>
-    <span class="spacer"></span>
-    <button class="btn small ghost" onclick={tidy} title="Put the projects back in a grid"><Icon name="grid" size={13} /> Tidy</button>
-    <button class="btn small" onclick={() => openNewChat()} title="Start a session in any folder — no project needed (Ctrl+Shift+N)"><Icon name="chat" size={13} /> New chat</button>
-    <button class="btn small primary" onclick={addProject}><Icon name="plus" size={13} /> New project</button>
-  </header>
-  {#if app.homeHero}<HomeStart animate={app.homeAnim} />{/if}
-  {#if recentChats.length}
-    <nav class="strip recent" aria-label="Recent chats">
-      <span class="cap">Recent</span>
-      <div class="chips">
-        {#each recentChats as r (r.h.id)}
-          <button class="rc" data-ctx="chat:{r.h.id}" style="--accent: {sessionLook(r.h.id).colour}" title={`${r.h.title}\n${r.h.cwd}`} onclick={() => openSession(r.h.id, r.h.cwd)}>
-            <span class="dot {r.live ? (r.live.status === 'busy' ? 'working' : 'idle') : ''}"></span>
-            <span class="rt ellipsis">{r.h.title}</span>
-            <span class="rw ellipsis">{r.link ? `${r.link.project.name} › ${r.link.node.label}` : tildePath(r.h.cwd, app.home)} · {ago(r.h.mtime)}</span>
+<section class="home" class:map-on={isMap}>
+  {#if app.homeHero || app.crewDraft}<HomeStart animate={app.homeAnim} />{/if}
+  <div class="col">
+    {#if next.length}
+      <h3>Continue</h3>
+      <div class="cont">
+        {#each next as c (c.key)}
+          <button class="go" class:need={c.need} data-ctx={c.id ? `chat:${c.id}` : null} title={c.title} onclick={c.open}>
+            <Face label={c.label} id={c.look} status={c.face} size={40} colour={c.colour} />
+            <span class="gt">
+              <b class="ellipsis">{c.title}</b>
+              <span class="gw ellipsis"><span class="says">{c.says}</span> · {c.where}</span>
+            </span>
           </button>
         {/each}
       </div>
-    </nav>
-  {/if}
+    {/if}
+    <div class="ph">
+      <h3>Projects</h3>
+      <span class="spacer"></span>
+      {#if isMap && app.projects.length > 2}<button class="btn small ghost" onclick={tidy} title="Put the projects back in a grid"><Icon name="grid" size={15} /> Tidy</button>{/if}
+      {#if app.projects.length}
+        <div class="seg quiet" role="group" aria-label="Show projects as" use:slide>
+          <button class:on={!isMap} aria-pressed={!isMap} onclick={() => setSetting('homeView', 'cards')}>Cards</button>
+          <button class:on={isMap} aria-pressed={isMap} onclick={() => setSetting('homeView', 'map')}>Map</button>
+        </div>
+      {/if}
+      <button class="btn small" onclick={addProject}><Icon name="plus" size={15} /> New project</button>
+    </div>
+    {#if !isMap}
+      <div class="grid">
+        {#each app.projects as p (p.id)}
+          {@const w = working(p)}
+          {@const q = needs.filter((x) => x.p.id === p.id).length}
+          {@const tok = projectToday(p)}
+          <button class="pc" data-ctx="project:{p.id}" style="--accent: {projectLook(p).accent}" onclick={() => openProject(p.id)}>
+            <span class="pt"><span class="swatch"></span><b class="ellipsis">{p.name}</b></span>
+            {#if p.error}
+              <span class="bad">Folder not readable (drive not mounted?)</span>
+            {:else}
+              <span class="faces">
+                {#each p.nodes.slice(0, 7) as n (n.id)}<span title="{n.label}"><Face label={n.label} id={n.id} status={roleStatus(n)} size={28} /></span>{/each}
+                {#if p.nodes.length > 7}<span class="muted">+{p.nodes.length - 7}</span>{/if}
+              </span>
+              <span class="pm">
+                {p.nodes.length} {p.nodes.length === 1 ? 'role' : 'roles'}{#if tok}{' · '}{fmtTokens(tok)} today{/if}{#if w}<span class="ok">{' · '}{w} working</span>{/if}{#if q}<span class="att">{' · '}{q} need{q === 1 ? 's' : ''} you</span>{/if}
+              </span>
+            {/if}
+          </button>
+        {:else}
+          <button class="pc first" onclick={addProject}>
+            <Icon name="plus" size={24} />
+            <b>Your first project</b>
+            <span class="muted">Pick a folder. Its roles, teams, handoffs and notes live in a .sandbox folder inside it.</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
+  </div>
 
+  {#if isMap}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="board grid-bg" bind:this={el} onpointerdown={startPan} onwheel={wheel} style="background-position: {pan.x}px {pan.y}px">
     <div class="layer" style="transform: translate({pan.x}px, {pan.y}px)">
@@ -201,12 +250,11 @@
           onpointerdown={(e) => startCard(p, i, e)}
           aria-label="{p.name} — open"
         >
-          <span class="glowline" aria-hidden="true"></span>
           <header>
             <span class="swatch"></span>
             <span class="name" title={p.name}>{p.name}</span>
             {#if at2.on}<span class="chip" title="Auto-talk {at2.paused ? 'paused' : 'running'}">⚡ {at2.paused ? 'paused' : 'auto-talk'}</span>{/if}
-            {#if mail}<span class="badge">✉ {mail}</span>{/if}
+            {#if mail}<span class="badge">{mail} new</span>{/if}
           </header>
           <span class="path mono ellipsis">{p.root.replace(/^\/home\/[^/]+/, '~')}</span>
           {#if p.error}
@@ -219,8 +267,8 @@
               {#each map.boxes as b (b.n.id)}
                 {@const st = roleStatus(b.n)}
                 <g>
-                  <rect x={b.x} y={b.y} width={b.w} height={b.h} rx="4" class="box" style="stroke: {STATUS_COLOR[st]}; fill: {STATUS_COLOR[st]}1a" />
-                  <rect x={b.x} y={b.y} width={b.w} height={Math.min(b.h, 14)} rx="4" class="boxhead" style="fill: {STATUS_COLOR[st]}33" />
+                  <rect x={b.x} y={b.y} width={b.w} height={b.h} rx="4" class="box" style="stroke: {STATUS_COLOR[st]}; fill: color-mix(in srgb, {STATUS_COLOR[st]} 10%, transparent)" />
+                  <rect x={b.x} y={b.y} width={b.w} height={Math.min(b.h, 14)} rx="4" class="boxhead" style="fill: color-mix(in srgb, {STATUS_COLOR[st]} 20%, transparent)" />
                   <text x={b.x + 6} y={b.y + Math.min(b.h / 2 + 3.5, 10.5)} class="lbl">{b.n.label.slice(0, Math.max(3, Math.floor(b.w / 6.5)))}</text>
                   {#if isTeam(b.n)}
                     {#each Array.from({ length: teamSize(b.n) }) as _, k (k)}
@@ -251,137 +299,137 @@
       {/if}
     </div>
   </div>
+  {/if}
 </section>
 
 <style>
   .home {
     height: 100%;
-    display: flex;
-    flex-direction: column;
+    overflow-y: auto;
     background: var(--bg);
+    --behind: var(--surface);
   }
-  .strip.recent {
-    min-height: 44px;
-    padding-top: 6px;
-    padding-bottom: 6px;
-  }
-  .rc {
+  .home.map-on {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 1px;
-    position: relative;
+  }
+  .col {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 1020px;
+    margin: 0 auto;
+    padding: 6px 24px 40px;
     flex: none;
-    width: 190px;
-    padding: 4px 10px 4px 20px;
-    border-radius: 8px;
-    text-align: left;
-    background: var(--surface);
-    border: 1px solid var(--line-2);
-    border-left: 3px solid var(--accent);
   }
-  .rc:hover {
-    border-color: color-mix(in srgb, var(--accent) 55%, var(--line-2));
+  .map-on .col {
+    max-width: none;
+    padding-bottom: 12px;
   }
-  .rc .dot {
-    position: absolute;
-    left: 8px;
-    top: 10px;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--line-2);
+  .map-on .cont {
+    max-width: 972px;
+    margin-bottom: 18px;
   }
-  .rc .dot.working {
-    background: var(--ok);
+  h3 {
+    margin: 0;
+    font: var(--head-w) var(--t-l)/1.3 var(--head);
   }
-  .rc .dot.idle {
-    background: var(--accent);
-  }
-  .rt {
-    max-width: 100%;
-    font-size: 12px;
-    color: var(--fg);
-  }
-  .rw {
-    max-width: 100%;
-    font-size: 10.5px;
-    color: var(--muted);
-  }
-  .strip > .cap {
-    white-space: nowrap;
-  }
-  .strip {
-    flex: none;
-    display: flex;
-    align-items: center;
+  .cont,
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
     gap: 12px;
-    min-height: 50px;
-    padding: 8px 16px;
-    border-bottom: 1px solid var(--line);
-    background: color-mix(in srgb, var(--surface) 90%, transparent);
+    margin: 12px 0 30px;
   }
-  .chips {
-    display: flex;
-    gap: 6px;
-    overflow-x: auto;
+  .go,
+  .pc {
     min-width: 0;
-    scrollbar-width: none;
+    text-align: left;
+    border-radius: var(--r-l);
+    background: var(--surface);
+    border: 1.5px solid transparent;
+    color: var(--fg);
+    transition: background 0.15s;
   }
-  .need {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 28px;
-    padding: 0 10px;
-    border-radius: 14px;
-    white-space: nowrap;
-    font-size: 12px;
-    border: 1px solid var(--line-2);
+  .go:hover,
+  .pc:hover {
     background: var(--surface-2);
-    color: var(--fg);
-    flex: none;
+    --behind: var(--surface-2);
   }
-  .need:hover {
-    border-color: var(--accent);
+  .go {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    padding: 13px 15px;
   }
-  .need.asking,
-  .need.attention {
-    border-color: color-mix(in srgb, var(--err) 60%, transparent);
+  .go.need {
+    border-color: color-mix(in srgb, var(--attn) 60%, transparent);
   }
-  .need.mail {
-    border-color: color-mix(in srgb, var(--warn) 55%, transparent);
-    color: var(--fg);
+  .gt {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
   }
-  .pn {
-    color: var(--accent-fg);
+  .gt b {
     font-weight: 600;
   }
-  .sep {
+  .gw {
+    font-size: var(--t-s);
     color: var(--muted);
   }
-  .what {
-    color: var(--muted);
+  .need .says,
+  .att {
+    color: var(--attn);
   }
-  .calm {
-    display: inline-flex;
+  .ph {
+    display: flex;
     align-items: center;
-    gap: 8px;
-    color: var(--muted);
-    font-size: 12.5px;
+    gap: 10px;
   }
-  .calm .dot {
-    background: var(--ok);
+  .pc {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 18px;
+  }
+  .pt {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    font: var(--head-w) var(--t-l)/1.3 var(--head);
+  }
+  .pt b {
+    font-weight: inherit;
+  }
+  .faces {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 28px;
+  }
+  .pm {
+    font-size: var(--t-s);
+    color: var(--muted);
+  }
+  .bad {
+    color: var(--err);
+    font-size: var(--t-s);
+  }
+  .first {
+    align-items: flex-start;
+    border: 1.5px dashed var(--line-2);
+    background: transparent;
   }
   .spacer {
     flex: 1;
   }
   .board {
     position: relative;
-    flex: 1;
-    min-height: 0;
+    flex: 1 0 380px;
     overflow: hidden;
     cursor: grab;
+    border-top: 1px solid var(--line);
   }
   .layer {
     position: absolute;
@@ -394,30 +442,19 @@
     flex-direction: column;
     gap: 6px;
     padding: 14px 14px 12px;
-    border-radius: 14px;
-    background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 10%, var(--surface)), var(--surface) 55%);
-    border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line-2));
-    box-shadow: 0 10px 30px rgb(0 0 0 / 0.35);
+    border-radius: var(--r-l);
+    background: var(--surface-2);
+    border: 1px solid var(--line-2);
     overflow: hidden;
     cursor: pointer;
     user-select: none;
-    transition: border-color 0.15s, box-shadow 0.15s;
+    transition: border-color 0.15s;
   }
   .card:hover {
-    border-color: color-mix(in srgb, var(--accent) 80%, transparent);
-    box-shadow: 0 10px 30px rgb(0 0 0 / 0.35), 0 0 30px color-mix(in srgb, var(--accent) 25%, transparent);
+    border-color: var(--muted);
   }
   .card.busy {
     border-color: color-mix(in srgb, var(--ok) 55%, transparent);
-  }
-  .glowline {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 0;
-    height: 2px;
-    background: linear-gradient(90deg, var(--accent), transparent 80%);
-    box-shadow: 0 0 12px var(--accent);
   }
   .card header {
     display: flex;
@@ -427,9 +464,8 @@
   .swatch {
     width: 10px;
     height: 10px;
-    border-radius: 3px;
+    border-radius: 50%;
     background: var(--accent);
-    box-shadow: 0 0 8px var(--accent);
     flex: none;
   }
   .name {
@@ -438,16 +474,16 @@
     text-overflow: ellipsis;
     min-width: 0;
     flex: 1;
-    font-size: 15px;
+    font-size: var(--t-l);
     font-weight: 650;
   }
   .path {
-    font-size: 11px;
+    font-size: var(--t-xs);
     color: var(--muted);
   }
   .map {
     flex: none;
-    border-radius: 10px;
+    border-radius: var(--r-m);
     background: color-mix(in srgb, var(--bg) 70%, transparent);
     border: 1px solid var(--line);
     background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
@@ -458,7 +494,7 @@
     display: grid;
     place-items: center;
     color: var(--err);
-    font-size: 12px;
+    font-size: var(--t-s);
   }
   .ln {
     stroke: color-mix(in srgb, var(--accent) 70%, transparent);
@@ -475,16 +511,14 @@
     stroke: none;
   }
   .lbl {
-    font: 600 8.5px var(--mono);
+    font: 600 11px var(--sans);
     fill: var(--fg-2);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
   }
   .seat {
     fill: var(--accent);
   }
   .none {
-    font-size: 11px;
+    font-size: var(--t-xs);
     fill: var(--muted);
   }
   footer {
@@ -493,7 +527,7 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 4px 12px;
-    font-size: 12px;
+    font-size: var(--t-s);
     color: var(--muted);
   }
   footer b {
@@ -510,7 +544,7 @@
     display: inline-flex;
     align-items: center;
     gap: 3px;
-    color: var(--accent-fg);
+    color: var(--fg-2);
     font-weight: 600;
   }
   .add {

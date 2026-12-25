@@ -8,6 +8,7 @@
   } from './state.svelte.js';
   import { flowOrder, tilePage, fmtTokens, STATUS_LABEL, isTeam } from './logic.js';
   import Icon from './Icon.svelte';
+  import Face from './Face.svelte';
   import MemberTabs from './MemberTabs.svelte';
   import ViewSwitch from './ViewSwitch.svelte';
 
@@ -28,17 +29,17 @@
 </script>
 
 {#if project}
-  <section class="tiles grid-bg" data-ctx="project:{project.id}" data-theme={look.theme} style="--accent: {look.accent}" aria-label="Tiled sessions of {project.name}">
+  <section class="tiles" data-ctx="project:{project.id}" data-theme={look.theme} style="--accent: {look.accent}" aria-label="Tiled sessions of {project.name}">
     <div class="flow">
       <button class="icon sm" disabled={page.page === 0} aria-label="Previous roles in the flow" onclick={() => go(-1)}><Icon name="left" size={13} /></button>
-      <span class="cap">Flow</span>
+      
       <div class="chain">
         {#each order as id, i (id)}
           {@const n = byId[id]}
           <button class="step" class:on={page.ids.includes(id)} onclick={() => (app.tilePage = Math.floor(i / size))} title={STATUS_LABEL[roleStatus(n)]}>
             <span class="dot {roleStatus(n)}"></span>{n.label}
           </button>
-          {#if i < order.length - 1}<span class="chev" aria-hidden="true">›››</span>{/if}
+          {#if i < order.length - 1}<span class="chev" aria-hidden="true"><Icon name="right" size={13} /></span>{/if}
         {/each}
       </div>
       <span class="mono muted count">{page.page * size + 1}–{page.page * size + page.ids.length} of {order.length}</span>
@@ -59,16 +60,15 @@
           <article class="win {st}" class:sel={app.selectedRole === id} data-ctx="role:{project.id}/{id}" data-theme={lk.theme} style="--accent: {lk.accent}">
             <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
             <header onclick={() => (app.selectedRole = id)}>
-              <span class="pos mono">{page.page * size + k + 1}</span>
-              <span class="dot {st}"></span>
+              <Face label={n.label} id={n.id} status={st} size={32} />
               <span class="name" title={n.label}>{n.label}</span>
               {#if isTeam(n)}<MemberTabs node={n} compact={cols > 1} /><span class="sess"></span>{:else}<span class="sess ellipsis">{s ? sessionTitle(s.id) : 'no session yet'}</span>{/if}
-              {#if mail}<button class="badge" onclick={() => deliverToNode(project, n)} title="Deliver {mail} handoff(s)">✉ {mail}</button>{/if}
+              {#if mail}<button class="badge" onclick={() => deliverToNode(project, n)} title="Deliver {mail} handoff(s)">{mail}</button>{/if}
               <span class="mono muted tok">{fmtTokens(nodeToday(n).eff)}</span>
-              {#if nextOf(id)}<span class="chip" title="Hands off to">››› {nextOf(id)}</span>{/if}
+              {#if nextOf(id)}<span class="chip" title="Hands off to">→ {nextOf(id)}</span>{/if}
               {#if tab?.started}<ViewSwitch {tab} compact />{/if}
-              {#if tab?.started && !tab.exited && tab.view !== 'chat'}<button class="icon sm" title="Attach files (or drop them on the tile)" aria-label="Attach files to {n.label}" onclick={(e) => { e.stopPropagation(); pickAndAttach(tab); }}><Icon name="clip" size={13} /></button>{/if}
-              <button class="icon sm" title="Open in Focus" aria-label="Open {n.label} in Focus" onclick={() => openNode(project, n)}><Icon name="expand" size={13} /></button>
+              {#if tab?.started && !tab.exited && tab.view !== 'chat'}<button class="icon sm" title="Attach files (or drop them on the tile)" aria-label="Attach files to {n.label}" onclick={(e) => { e.stopPropagation(); pickAndAttach(tab); }}><Icon name="plus" size={15} /></button>{/if}
+              <button class="icon sm" title="Open in Focus" aria-label="Open {n.label} in Focus" onclick={() => openNode(project, n)}><Icon name="expand" size={15} /></button>
             </header>
             <div class="body">
               {#if tab?.started}
@@ -92,20 +92,16 @@
     height: 100%;
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    padding: 10px 12px 12px;
+    gap: 12px;
+    padding: 10px 14px 14px;
     min-width: 0;
   }
   .flow {
-    height: 40px;
+    height: 34px;
     flex: none;
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 0 6px;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--surface) 92%, transparent);
-    border: 1px solid var(--line);
     min-width: 0;
   }
   .chain {
@@ -123,84 +119,70 @@
     align-items: center;
     gap: 6px;
     padding: 3px 9px;
-    border-radius: 7px;
-    border: 1px solid var(--line-2);
-    font: 500 11.5px var(--mono);
+    border-radius: var(--r-m);
+    font: 550 var(--t-s) var(--sans);
     color: var(--muted);
     flex: none;
   }
   .step.on {
     color: var(--fg);
-    border-color: color-mix(in srgb, var(--accent) 70%, transparent);
-    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    background: var(--surface-2);
   }
   .chev {
-    font: 600 11px var(--mono);
-    letter-spacing: -0.12em;
-    color: var(--accent);
+    display: grid;
+    color: var(--muted);
     flex: none;
   }
   .count {
-    font-size: 11.5px;
+    font-size: var(--t-s);
     flex: none;
   }
   .next {
-    color: var(--accent-fg);
-    border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+    flex: none;
   }
   .grid {
     flex: 1;
     min-height: 0;
     display: grid;
-    gap: 10px;
+    gap: 12px;
   }
   .win {
     min-width: 0;
     min-height: 0;
     display: flex;
     flex-direction: column;
-    border-radius: 10px;
-    border: 1px solid var(--off);
-    background: var(--term-bg);
-    box-shadow: 0 6px 24px rgb(0 0 0 / 0.35);
+    border-radius: var(--r-l);
+    border: 1.5px solid var(--line-2);
+    background: var(--surface-2);
+    --behind: var(--surface-2);
+    overflow: hidden;
   }
   .win.working {
-    border-color: var(--ok);
-    box-shadow: var(--glow) color-mix(in srgb, var(--ok) 25%, transparent);
+    border-color: color-mix(in srgb, var(--ok) 55%, var(--line-2));
   }
   .win.waiting {
-    border-color: var(--warn);
-    box-shadow: var(--glow) color-mix(in srgb, var(--warn) 22%, transparent);
+    border-color: var(--attn);
   }
   .win.attention {
     border-color: var(--err);
-    box-shadow: var(--glow) color-mix(in srgb, var(--err) 28%, transparent);
   }
   .win.sel {
-    outline: 1px solid color-mix(in srgb, var(--accent) 80%, transparent);
-    outline-offset: 2px;
+    outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
+    outline-offset: 1px;
   }
   header {
-    height: 36px;
+    height: 46px;
     flex: none;
     display: flex;
     align-items: center;
-    gap: 7px;
-    padding: 0 4px 0 10px;
+    gap: 9px;
+    padding: 0 8px 0 11px;
     border-bottom: 1px solid var(--line);
-    border-radius: 10px 10px 0 0;
-    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 16%, var(--surface)), var(--surface) 60%);
     min-width: 0;
     cursor: default;
   }
-  .pos {
-    font-size: 10.5px;
-    color: var(--muted);
-  }
   .name {
-    font: 600 12px var(--mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font: var(--head-w) var(--t-m) var(--head);
     flex: 0 1 auto;
     min-width: 40px;
     max-width: 200px;
@@ -213,13 +195,14 @@
     color: var(--fg-2);
   }
   .tok {
-    font-size: 10.5px;
+    font-size: var(--t-xs);
     flex: none;
   }
   .badge {
     cursor: pointer;
   }
   .body {
+    background: var(--bg);
     position: relative;
     flex: 1;
     min-height: 0;
@@ -243,9 +226,9 @@
     align-items: center;
     gap: 8px;
     padding: 5px 6px 5px 10px;
-    border-radius: 8px;
+    border-radius: var(--r-m);
     background: var(--surface);
     border: 1px solid var(--line-2);
-    font-size: 12px;
+    font-size: var(--t-s);
   }
 </style>

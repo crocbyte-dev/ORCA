@@ -1,10 +1,12 @@
 // Chat view logic (pure, tested): Claude Code stream-json events and transcript lines → chat items.
 //
 // item kinds:
-//   { kind: 'user', key, text, images: [{ mediaType, data } | { path }], orca: null | { title, body } }
+//   { kind: 'user', key, text, images: [{ mediaType, data } | { path }], yeacrew: null | { title, body } }
 //   { kind: 'assistant', key, msgId, model, blocks: [ { type: 'text', text } | { type: 'thinking' }
 //       | { type: 'tool', id, name, input, result, isError, done } ] }
 //   { kind: 'note', key, text, tone }            (stopped, errors, session restarts)
+
+import { PERM_MODES, describeChat, shortModel } from './logic.js';
 
 let seq = 0;
 const key = (p) => `${p}${++seq}`;
@@ -33,8 +35,8 @@ export function newChat() {
   };
 }
 
-// ---------- ORCA's own protocol messages show as small system cards ----------
-const ORCA_KINDS = [
+// ---------- Yeacrew's own protocol messages show as small system cards ----------
+const YEACREW_KINDS = [
   [/^Handoff notes for you/, 'Handoff delivered'],
   [/^New posts in your team channel/, 'Team posts delivered'],
   [/^(You have about .*tokens left today — be brief\.\s*)?Please write a handoff note/, 'Asked for a handoff'],
@@ -43,15 +45,15 @@ const ORCA_KINDS = [
   [/^Your role in this project/, 'Role instructions'],
 ];
 
-/** ORCA-written user messages → { title, body } (else null). */
-export function orcaMessage(text) {
+/** Yeacrew-written user messages → { title, body } (else null). */
+export function ownMessage(text) {
   const t = (text ?? '').trim();
-  for (const [rx, title] of ORCA_KINDS) if (rx.test(t)) return { title, body: t.replace(/\n\n\(Time now: [^)]*\)\s*$/, '') };
+  for (const [rx, title] of YEACREW_KINDS) if (rx.test(t)) return { title, body: t.replace(/\n\n\(Time now: [^)]*\)\s*$/, '') };
   return null;
 }
 
 // ---------- content helpers ----------
-/** Messages ORCA typed into a terminal come back wrapped in <pasted_content …> … </pasted_content …>. */
+/** Messages Yeacrew typed into a terminal come back wrapped in <pasted_content …> … </pasted_content …>. */
 export function unwrapPaste(t) {
   return (t ?? '').replace(/^\s*<pasted_content[^>]*>\s*/, '').replace(/\s*<\/pasted_content[^>]*>\s*$/, '');
 }
@@ -166,7 +168,7 @@ function addUser(chat, msg, { echo = false, uuid = '', parentUuid = '' } = {}) {
   if (/^<(command-name|local-command-stdout|command-message)>/.test(text.trim())) return; // slash-command plumbing
   // a message we sent ourselves comes back only from history; live, it is already shown
   if (echo) return;
-  chat.items.push({ kind: 'user', key: key('u'), text, images, orca: orcaMessage(text), uuid, parentUuid: parentUuid || chat.lastUuid });
+  chat.items.push({ kind: 'user', key: key('u'), text, images, yeacrew: ownMessage(text), uuid, parentUuid: parentUuid || chat.lastUuid });
   if (uuid) chat.lastUuid = uuid;
 }
 
@@ -185,7 +187,7 @@ export function fromHistory(chat, lines) {
 
 /** You send a message: show it right away (Claude does not echo it). */
 export function addOwnMessage(chat, text, images = []) {
-  chat.items.push({ kind: 'user', key: key('u'), text, images, orca: orcaMessage(text), queued: chat.busy, uuid: '', parentUuid: '', own: true });
+  chat.items.push({ kind: 'user', key: key('u'), text, images, yeacrew: ownMessage(text), queued: chat.busy, uuid: '', parentUuid: '', own: true });
   if (chat.busy) chat.queued++;
   chat.busy = true;
   chat.suggestion = '';
@@ -328,7 +330,7 @@ export function filesNote(paths) {
 
 export const isImagePath = (p) => /\.(png|jpe?g|gif|webp)$/i.test(p ?? '');
 
-// ---------- control requests ORCA sends (answers come back as control_response with the same id) ----------
+// ---------- control requests Yeacrew sends (answers come back as control_response with the same id) ----------
 let reqSeq = 0;
 /** kind: init | model | mode | effort | ctx — the id carries it so the answer can be routed. */
 export function ctrlLine(kind, request) {
@@ -368,7 +370,7 @@ export function contextOf(v) {
   return { used: v.totalTokens, max, pct: max ? v.totalTokens / max : 0, compactAt: v.isAutoCompactEnabled ? v.autoCompactThreshold ?? null : null, cats };
 }
 
-// slash commands that would pull the session out from under ORCA (it tracks sessions by id) or need a full TUI
+// slash commands that would pull the session out from under Yeacrew (it tracks sessions by id) or need a full TUI
 export const HIDDEN_COMMANDS = new Set(['clear', 'exit', 'quit', 'resume', 'login', 'logout', 'heapdump', 'ide', 'terminal-setup', 'vim', 'theme', 'color', 'remote-control', 'teleport', 'install-github-app', 'upgrade', 'mobile', 'desktop', 'chrome', 'stickers']);
 
 /** Text typed so far is a slash command being picked ("/com" → matches), else null. */
@@ -441,12 +443,12 @@ export function suggestReplies(text, claudeSuggestion = '') {
 }
 
 /** Where an edited prompt forks the session: the transcript line before it (null = cannot edit). */
-export const editPoint = (it) => (it?.kind === 'user' && !it.orca && !it.queued && it.parentUuid ? it.parentUuid : null);
+export const editPoint = (it) => (it?.kind === 'user' && !it.yeacrew && !it.queued && it.parentUuid ? it.parentUuid : null);
 
 /** Text of a chat item for copy / search. */
 export function itemText(it) {
   if (!it) return '';
-  if (it.kind === 'user') return it.orca ? `${it.orca.title}\n${it.orca.body}` : it.text ?? '';
+  if (it.kind === 'user') return it.yeacrew ? `${it.yeacrew.title}\n${it.yeacrew.body}` : it.text ?? '';
   if (it.kind === 'assistant') return it.blocks.map((b) => (b.type === 'text' ? b.text : b.type === 'tool' ? `${b.name} ${toolSummary(b.name, b.input)}` : '')).filter(Boolean).join('\n');
   return it.text ?? '';
 }
@@ -457,12 +459,49 @@ export function filePathOf(s) {
   let url = false;
   if (t.startsWith('file://')) {
     try {
-      t = decodeURIComponent(t.slice(7));
+      t = decodeURIComponent(t.slice(7)).replace(/^\/(?=[A-Za-z]:\/)/, '');
       url = true;
     } catch {
       return null;
     }
   }
   t = t.replace(/:\d+(:\d+)?$/, ''); // "file.js:12"
-  return (url ? /^\/[^<>"|*?\n]+\.[A-Za-z0-9]{1,8}$/ : /^(\/|~\/)[^\s<>"|*?]+\.[A-Za-z0-9]{1,8}$/).test(t) ? t : null;
+  return (url ? /^(\/|[A-Za-z]:\/)[^<>"|*?\n]+\.[A-Za-z0-9]{1,8}$/ : /^(\/|~[\\/]|[A-Za-z]:[\\/])[^\s<>"|*?]+\.[A-Za-z0-9]{1,8}$/).test(t) ? t : null;
+}
+
+// ---------- 1.11: what a chat runs with (the chat box here and the phone show the same) ----------
+const EFFORT_HINT = { low: 'Fastest, fewest tokens', medium: 'Balanced', high: 'Thinks more', xhigh: 'Thinks a lot', max: 'Deepest thinking, most tokens' };
+/** tab + its chat + provider → the choices and what is chosen now. */
+export function chatSetup(tab, chat, prov = null, provModels = []) {
+  const models = tab.provider ? provModels : chat?.models ?? [];
+  const args = tab.args ?? [];
+  const i = args.lastIndexOf('--model');
+  const argModel = i >= 0 ? args[i + 1] : '';
+  // the model this session runs: picked here, else what Claude reported, else the role's --model, else the default
+  const cur =
+    models.find((m) => m.value === tab.opts?.model) ??
+    (tab.provider ? models.find((m) => m.value === chat?.model) : null) ??
+    models.find((m) => m.resolvedModel === chat?.model && m.value !== 'default') ??
+    models.find((m) => m.value === argModel) ??
+    (!chat?.model && !argModel ? models.find((m) => m.value === 'default') : null) ??
+    null;
+  const mode = chat?.permMode || tab.opts?.mode || 'default';
+  const known = chat?.permMode || tab.opts?.mode || (chat?.started || models.length ? 'default' : null);
+  const levels = (cur ?? models[0])?.supportedEffortLevels ?? ['low', 'medium', 'high', 'xhigh', 'max'];
+  const segments = describeChat({
+    model: cur?.displayName?.replace(/ \(.*\)$/, '') || shortModel(chat?.model) || argModel,
+    provider: prov?.name,
+    effort: prov ? '' : tab.opts?.effort,
+    mode: known,
+    ctx: chat?.ctx,
+    budget: null,
+  });
+  const sections = !models.length
+    ? []
+    : [
+        { key: 'model', label: 'Model', value: cur?.value ?? null, items: models.map((m) => ({ value: m.value, label: m.displayName ?? m.value, hint: m.description })) },
+        ...(prov ? [] : [{ key: 'effort', label: 'Effort', value: tab.opts?.effort ?? '', items: [{ value: '', label: 'Default', hint: "The model's own default" }, ...levels.map((l) => ({ value: l, label: l[0].toUpperCase() + l.slice(1), hint: EFFORT_HINT[l] ?? '' }))] }]),
+        { key: 'mode', label: 'Permissions', value: mode, items: PERM_MODES.filter((m) => m.value !== 'auto' || !cur || cur.supportsAutoMode !== false).map((m) => ({ ...m })) },
+      ];
+  return { segments, sections };
 }

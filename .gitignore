@@ -6,3 +6,4 @@ target/
 dev-backups/
 .sandbox/
 *.tar.gz
+app/src-tauri/gen/

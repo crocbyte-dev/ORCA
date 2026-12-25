@@ -4,8 +4,8 @@
   import { projectLook,
     app, linksOf, addNote, markRead, deliverToNode, askForHandoff, toast, setLinkAuto, saveGraph, refreshHistory, ask,
   } from './state.svelte.js';
-  import { } from './logic.js';
   import Icon from './Icon.svelte';
+  import Face from './Face.svelte';
 
   const v = $derived(app.linkView);
   const project = $derived(v && app.projects.find((p) => p.id === v.projectId));
@@ -58,8 +58,9 @@
 {#if v && project}
   <aside class="panel" style="--accent: {projectLook(project).colour}" aria-label="Handoffs {from?.label} to {to?.label}">
     <header>
-      <span class="cap">Handoffs</span>
-      <div class="title">{from?.label ?? link?.from} <span class="arrow">›››</span> {to?.label ?? link?.to}</div>
+      <Face label={from?.label} id={from?.id} size={30} />
+      <div class="title">{from?.label ?? link?.from} <span class="arrow">→</span> {to?.label ?? link?.to}</div>
+      <Face label={to?.label} id={to?.id} size={30} />
       <button class="icon sm" title="Close" aria-label="Close" onclick={close}><Icon name="close" size={14} /></button>
     </header>
 
@@ -68,7 +69,7 @@
     {:else}
       <label class="auto">
         <input type="checkbox" checked={link.auto} onchange={(e) => setLinkAuto(v.projectId, v.linkId, e.currentTarget.checked)} />
-        <span><b>Auto-talk ⚡</b> — deliver by itself when {to?.label} is free, and ask {from?.label} for a handoff after each turn.</span>
+        <span><b>Auto-talk</b> — deliver by itself when {to?.label} is free, and ask {from?.label} for a handoff after each turn.</span>
       </label>
 
       <div class="actions">
@@ -118,11 +119,12 @@
     flex-direction: column;
     gap: 10px;
     padding: 12px 14px;
-    border-radius: 14px;
-    background: color-mix(in srgb, var(--surface) 96%, transparent);
-    backdrop-filter: blur(10px);
-    border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line-2));
-    box-shadow: var(--shadow), 0 0 26px color-mix(in srgb, var(--accent) 18%, transparent);
+    border-radius: var(--r-l);
+    background: var(--surface-2);
+    --behind: var(--surface-2);
+    border: 1px solid var(--line-2);
+    animation: rise 0.18s ease-out;
+    box-shadow: var(--shadow);
   }
   header {
     display: flex;
@@ -136,24 +138,21 @@
     min-width: 0;
     flex: 1;
     font-weight: 650;
-    font-size: 14px;
+    font-size: var(--t-l);
   }
   .arrow {
-    font: 600 12px var(--mono);
-    letter-spacing: -0.12em;
-    color: var(--accent);
+    color: var(--muted);
   }
   .auto {
     display: flex;
     gap: 8px;
     align-items: flex-start;
-    font-size: 12px;
+    font-size: var(--t-s);
     line-height: 1.45;
     color: var(--fg-2);
     padding: 8px 10px;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
-    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    border-radius: var(--r-m);
+    background: var(--surface-3);
   }
   .actions {
     display: flex;
@@ -166,7 +165,7 @@
     overflow-y: auto;
   }
   .cap.new {
-    color: var(--warn);
+    color: var(--attn);
     margin: 6px 0;
     display: block;
   }
@@ -177,15 +176,15 @@
   pre {
     white-space: pre-wrap;
     word-break: break-word;
-    font: 12px/1.5 var(--mono);
+    font: var(--t-s)/1.5 var(--mono);
     margin: 0;
     padding: 9px 11px;
-    border-radius: 9px;
-    background: var(--surface-2);
+    border-radius: var(--r-m);
+    background: var(--surface);
     border: 1px solid var(--line);
   }
   pre.new {
-    border-color: color-mix(in srgb, var(--warn) 50%, var(--line));
+    border-color: color-mix(in srgb, var(--attn) 50%, var(--line));
   }
   pre.old {
     opacity: 0.75;
@@ -206,7 +205,7 @@
   }
   .path {
     flex: 1;
-    font: 10.5px var(--mono);
+    font: var(--t-xs) var(--mono);
   }
   .del {
     align-self: flex-start;

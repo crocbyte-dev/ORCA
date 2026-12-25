@@ -55,7 +55,7 @@
       <h3>{m.kind === 'link' ? 'Link session to a role' : m.title}</h3>
 
       {#if m.kind === 'confirm'}
-        <p>{m.message}</p>
+        <p class="msg">{m.message}</p>
       {:else if m.kind === 'input'}
         <input bind:this={inputEl} bind:value placeholder={m.placeholder ?? ''} />
       {:else if m.kind === 'colour'}
@@ -103,14 +103,18 @@
     outline: none;
     background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: var(--r-m);
     padding: 16px 18px;
     width: min(460px, calc(100vw - 32px));
     box-shadow: 0 12px 40px rgb(0 0 0 / 0.4);
   }
+  .msg {
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
   h3 {
     margin: 0 0 10px;
-    font-size: 15px;
+    font-size: var(--t-l);
   }
   p {
     color: var(--muted);

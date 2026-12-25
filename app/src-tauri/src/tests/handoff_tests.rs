@@ -63,7 +63,7 @@ fn links_start_empty() {
     let e = setup();
     let st = state(&e, "dev->test");
     assert_eq!((st.size, st.delivered, st.unread), (0, 0, 0));
-    assert!(st.path.ends_with(".sandbox/handoffs/dev__test.md"));
+    assert!(st.path.replace('\\', "/").ends_with(".sandbox/handoffs/dev__test.md"));
 }
 
 #[test]

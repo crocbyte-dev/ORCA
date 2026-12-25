@@ -629,15 +629,15 @@ fn settings_default_roundtrip_and_validation() {
     assert_eq!(get_settings(), Settings::default());
     let prog = env.base.join("my-claude");
     std::fs::write(&prog, "#!/bin/sh\n").unwrap();
-    set_settings(Settings { claude_path: Some(prog.to_string_lossy().into_owned()) }).unwrap();
+    set_settings(Settings { claude_path: Some(prog.to_string_lossy().into_owned()), ..Default::default() }).unwrap();
     assert_eq!(get_settings().claude_path.as_deref(), Some(prog.to_string_lossy().as_ref()));
-    assert!(set_settings(Settings { claude_path: Some(s("relative/claude")) }).is_err());
-    assert!(set_settings(Settings { claude_path: Some(env.base.join("missing").to_string_lossy().into_owned()) }).is_err());
-    set_settings(Settings { claude_path: None }).unwrap();
+    assert!(set_settings(Settings { claude_path: Some(s("relative/claude")), ..Default::default() }).is_err());
+    assert!(set_settings(Settings { claude_path: Some(env.base.join("missing").to_string_lossy().into_owned()), ..Default::default() }).is_err());
+    set_settings(Settings { claude_path: None, ..Default::default() }).unwrap();
     assert_eq!(get_settings().claude_path, None);
 }
 
-// ---------- ORCA: board windows, project name / colour ----------
+// ---------- Yeacrew: board windows, project name / colour ----------
 
 #[test]
 fn board_windows_roundtrip_and_old_graphs_load() {

@@ -1,4 +1,5 @@
 <script>
+  import { baseName, trimFolder } from './logic.js';
   // "New chat" (1.5): start a session in any folder — no project needed. Folder, model, effort, permission
   // mode, view, optional extra instructions / folders / name, and an optional first message.
   import { tick, untrack } from 'svelte';
@@ -7,6 +8,7 @@
   import { setupItems, providerModels, tildePath } from './logic.js';
   import Pick from './Pick.svelte';
   import Icon from './Icon.svelte';
+  import { slide } from './motion.js';
 
   let cwd = $state('');
   let model = $state('');
@@ -148,7 +150,7 @@
           {#if recent.length}
             <div class="recent" aria-label="Recent folders">
               {#each recent as f (f)}
-                <button class="chip" class:on={f === cwd.trim().replace(/\/+$/, '')} title={f} onclick={() => (cwd = f)}>{f === app.home ? '~ (home)' : (f.split('/').pop() || f)}</button>
+                <button class="chip" class:on={f === trimFolder(cwd.trim())} title={f} onclick={() => (cwd = f)}>{f === app.home ? '~ (home)' : (baseName(f) || f)}</button>
               {/each}
             </div>
           {/if}
@@ -178,7 +180,7 @@
           <Pick down label={modelLabel} title="Model" items={models} value={model} onpick={(v) => (model = v)} />
           {#if !prov}<Pick down label={`Effort: ${effort || 'default'}`} title="Effort — how much it thinks" items={effortItems} value={effort} onpick={(v) => (effort = v)} />{/if}
           <Pick down label={modeLabel} title="Permissions — what it may do without asking" items={modeItems} value={mode} tone={modeTone} onpick={(v) => (mode = v)} />
-          <div class="seg" role="group" aria-label="Open as">
+          <div class="seg" use:slide role="group" aria-label="Open as">
             <button class:on={view === 'chat'} onclick={() => (view = 'chat')}>Chat</button>
             <button class:on={view === 'terminal'} onclick={() => (view = 'terminal')}>Terminal</button>
           </div>
@@ -190,7 +192,7 @@
       {#if haveCurrent && !inRole}
         <div class="row">
           <span class="lab">Open</span>
-          <div class="seg" role="group" aria-label="Where it opens">
+          <div class="seg" use:slide role="group" aria-label="Where it opens">
             <button class:on={where === 'tab'} onclick={() => (where = 'tab')}>New tab</button>
             <button class:on={where === 'beside'} onclick={() => (where = 'beside')} title="Split the screen: the new chat next to the one you're in">Beside this one</button>
           </div>
@@ -227,7 +229,7 @@
       {/if}
 
       {#if files.length}
-        <div class="dirs">{#each files as f (f)}<span class="chip mono" title={f}>{f.split('/').pop()}</span>{/each}</div>
+        <div class="dirs">{#each files as f (f)}<span class="chip mono" title={f}>{baseName(f)}</span>{/each}</div>
       {/if}
       <label class="col firstmsg">
         <span class="small muted">First message (optional)</span>
@@ -260,10 +262,10 @@
     flex-direction: column;
     gap: 12px;
     padding: 14px 18px 16px;
-    border-radius: 14px;
+    border-radius: var(--r-l);
     background: var(--panel, var(--surface));
     border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line-2));
-    box-shadow: 0 18px 60px rgb(0 0 0 / 0.5), 0 0 30px color-mix(in srgb, var(--accent) 12%, transparent);
+    box-shadow: 0 18px 60px rgb(0 0 0 / 0.5);
   }
   header {
     display: flex;
@@ -273,7 +275,7 @@
   }
   h3 {
     margin: 0;
-    font-size: 15px;
+    font-size: var(--t-l);
     color: var(--fg);
   }
   .row {
@@ -285,7 +287,7 @@
     width: 52px;
     flex: none;
     padding-top: 7px;
-    font-size: 12px;
+    font-size: var(--t-s);
     color: var(--muted);
   }
   .grow {
@@ -303,7 +305,7 @@
   .folder input {
     flex: 1;
     min-width: 0;
-    font-size: 12.5px;
+    font-size: var(--t-m);
   }
   .folder.bad input {
     border-color: var(--err);
@@ -322,8 +324,8 @@
     gap: 5px;
     max-width: 220px;
     padding: 3px 9px;
-    border-radius: 999px;
-    font-size: 11.5px;
+    border-radius: var(--r-pill);
+    font-size: var(--t-s);
     color: var(--fg-2);
     background: var(--surface-3);
     border: 1px solid var(--line-2);
@@ -355,7 +357,7 @@
     align-items: center;
     gap: 6px;
     align-self: flex-start;
-    font-size: 12.5px;
+    font-size: var(--t-m);
     color: var(--fg-2);
   }
   .more-body {
@@ -363,8 +365,8 @@
     flex-direction: column;
     gap: 10px;
     padding: 10px 12px;
-    border-radius: 10px;
-    background: var(--surface-2, var(--surface));
+    border-radius: var(--r-m);
+    background: var(--surface-2);
     border: 1px solid var(--line);
   }
   .col {
@@ -374,7 +376,7 @@
   }
   textarea {
     resize: vertical;
-    font: 13px/1.5 var(--sans);
+    font: var(--t-m)/1.5 var(--sans);
     min-height: 54px;
   }
   .firstmsg textarea {
@@ -387,7 +389,7 @@
     margin-top: 2px;
   }
   .small {
-    font-size: 11.5px;
+    font-size: var(--t-s);
   }
   .muted {
     color: var(--muted);

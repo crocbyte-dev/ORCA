@@ -1,11 +1,11 @@
 [package]
-name = "orca"
-description = "ORCA — orchestrated Claude Code sessions"
-version = "1.9.0"
+name = "yeacrew"
+description = "Yeacrew — orchestrated Claude Code sessions"
+version = "2.7.2"
 edition = "2021"
 
 [lib]
-name = "orca_lib"
+name = "yeacrew_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -15,7 +15,7 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] } # other programs' files keep their order
 portable-pty = "0.9"
 dirs = "6"
 uuid = { version = "1", features = ["v4"] }
@@ -25,6 +25,29 @@ arboard = { version = "3", default-features = false, features = ["image-data"] }
 png = "0.18"
 base64 = "0.22"
 ureq = { version = "2", features = ["json"] }
+# phone access and the admin password
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio", "ws"] }
+tokio = { version = "1", features = ["net", "sync", "time", "macros", "rt"] }
+argon2 = { version = "0.5", default-features = false, features = ["alloc", "zeroize"] }
+chacha20poly1305 = "0.10"
+sha2 = "0.10"
+sha1 = "0.10" # authenticator codes (RFC 6238)
+getrandom = "0.3"
+zeroize = "1"
+qrcode = { version = "0.14", default-features = false, features = ["svg"] }
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] } # skills from a file or GitHub
+sherpa-onnx = "2"
+cpal = "0.18"
+
+[target.'cfg(windows)'.dependencies]
+trash = "5"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Power", "Win32_System_Threading"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18" # the same one Tauri uses; for asking the desktop to stay awake
 
 [dev-dependencies]
 tempfile = "3"
+
+[profile.release]
+strip = true

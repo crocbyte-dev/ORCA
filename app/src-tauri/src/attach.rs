@@ -1,8 +1,8 @@
 //! Attachments for sessions: a clipboard image saved as a PNG, files dropped from a browser saved as-is,
-//! and a native multi-file picker. ORCA then types the file paths into the session (Claude Code turns
+//! and a native multi-file picker. Yeacrew then types the file paths into the session (Claude Code turns
 //! image paths into [Image #n] and reads other files).
 //!
-//! Saved files live in `<cache>/orca/attachments/` and are deleted after 7 days.
+//! Saved files live in `<cache>/yeacrew/attachments/` and are deleted after 7 days.
 
 use std::path::{Path, PathBuf};
 use tauri_plugin_dialog::DialogExt;
@@ -15,7 +15,7 @@ pub(crate) fn dir() -> Result<PathBuf, String> {
     if let Some(p) = TEST_DIR.with(|t| t.borrow().clone()) {
         return Ok(p);
     }
-    Ok(dirs::cache_dir().ok_or("no cache folder")?.join("orca/attachments"))
+    Ok(dirs::cache_dir().ok_or("no cache folder")?.join("yeacrew/attachments"))
 }
 
 #[cfg(test)]

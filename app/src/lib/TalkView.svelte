@@ -1,15 +1,17 @@
 <script>
   // Talk: what a project's sessions say to each other — handoffs between roles and team-channel posts.
-  // Left: swimlanes (one column per role, time going down, handoffs as arrows across lanes) for the flow.
-  // Right: the same messages as a chat, in full. The two follow each other: click a card → the chat jumps
-  // there; scroll the chat → its card lights up in the lanes. Narrow window: a Lanes | Chat switch.
+  // Timeline (default): one list, who asked whom, in order. Lanes: swimlanes (one column per role, time going
+  // down, handoffs as arrows) beside the same messages in full; the two follow each other. Narrow window: a
+  // Lanes | Chat switch.
   import {
     app, currentProject, loadConversation, postToTeam, addNote, roleStatus, sessionStatus, teamMemberIds,
     linksOf, selectRole, openSession, pref, setPref,
-    projectLook,
+    projectLook, setSetting,
   } from './state.svelte.js';
   import { isTeam, memberName, ago, miniMarkdown, flowOrder, laneOrder, cardTitle, isLongNote } from './logic.js';
   import Icon from './Icon.svelte';
+  import Face from './Face.svelte';
+  import { slide } from './motion.js';
   import AutoTalkBar from './AutoTalkBar.svelte';
 
   const project = $derived(currentProject());
@@ -46,8 +48,9 @@
   const lanes = $derived(project ? laneOrder(flowOrder(project.nodes.map((n) => n.id), links), items) : []);
   const col = (id) => lanes.indexOf(id) + 1;
   const narrow = $derived(mainW < 1080);
-  const showLanes = $derived(!narrow || narrowView === 'lanes');
-  const showChat = $derived(!narrow || narrowView === 'chat');
+  const timeline = $derived(app.talkView !== 'lanes');
+  const showLanes = $derived(!timeline && (!narrow || narrowView === 'lanes'));
+  const showChat = $derived(timeline || !narrow || narrowView === 'chat');
   function setNarrow(v) {
     narrowView = v;
     setPref('talkNarrowView', v);
@@ -127,11 +130,21 @@
     } catch {}
   }
 
-  const hue = (id) => [...(id ?? '')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 360, 7);
   const roleOfAuthor = (it) => (it.kind === 'handoff' ? it.from : it.role);
+  // "asked", or "answered" when the last handoff between these two went the other way
+  const answers = $derived.by(() => {
+    const last = {};
+    const out = new Set();
+    for (const it of items) {
+      if (it.kind !== 'handoff' || isYou(it.author)) continue;
+      const pair = [it.from, it.to].sort().join('|');
+      if (last[pair] && last[pair] !== it.from) out.add(it.key);
+      last[pair] = it.from;
+    }
+    return out;
+  });
   const isYou = (a) => /^you\b/i.test(a ?? '');
-  const initials = (name) => (name || '?').replace(/\(.*\)/, '').trim().split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
-  // shown time: the time the agent wrote in its heading when readable, else when ORCA first saw it
+  // shown time: the time the agent wrote in its heading when readable, else when Yeacrew first saw it
   const shownAt = (it) => (it.live ? it.at : it.stamp ?? it.at);
   const clock = (at) => (at ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
   const when = (at) => (at ? `${clock(at)} · ${ago(at)}` : '');
@@ -152,40 +165,35 @@
 
 {#if project}
   <section class="talk" data-theme={look.theme} style="--accent: {look.accent}">
-    <aside class="filters" aria-label="Filter">
-      <span class="cap pad">Show</span>
-      <button class="f" class:on={filter === 'all'} onclick={() => (filter = 'all')}><Icon name="chat" size={14} /> <span class="grow ellipsis">Everything</span> <span class="n">{items.length}</span></button>
-      <button class="f" class:on={filter === 'handoffs'} onclick={() => (filter = 'handoffs')}><Icon name="flow" size={14} /> <span class="grow ellipsis">Handoffs only</span></button>
-      <span class="cap pad top">Roles</span>
-      {#each project.nodes as n (n.id)}
-        <button class="f" class:on={filter === n.id} onclick={() => (filter = n.id)} title={n.label}>
-          <span class="dot {roleStatus(n)}"></span>
-          <span class="grow ellipsis">{n.label}</span>
-          {#if isTeam(n)}<span class="chip">team {n.team}</span>{/if}
-        </button>
-      {/each}
-    </aside>
-
     <div class="main" bind:clientWidth={mainW}>
       <div class="topbar">
-        {#if narrow}
-          <div class="seg" role="group" aria-label="Talk layout">
-            <button class:on={narrowView === 'lanes'} onclick={() => setNarrow('lanes')}><Icon name="flow" size={13} /> Lanes</button>
-            <button class:on={narrowView === 'chat'} onclick={() => setNarrow('chat')}><Icon name="chat" size={13} /> Chat</button>
+        <div class="seg quiet" use:slide role="group" aria-label="Show messages as">
+          <button class:on={timeline} aria-pressed={timeline} onclick={() => setSetting('talkView', 'time')}>Timeline</button>
+          <button class:on={!timeline} aria-pressed={!timeline} onclick={() => setSetting('talkView', 'lanes')}>Lanes</button>
+        </div>
+        {#if !timeline && narrow}
+          <div class="seg quiet" use:slide role="group" aria-label="Lanes layout">
+            <button class:on={narrowView === 'lanes'} onclick={() => setNarrow('lanes')}>Flow</button>
+            <button class:on={narrowView === 'chat'} onclick={() => setNarrow('chat')}>Messages</button>
           </div>
         {/if}
+        <select class="flt" bind:value={filter} aria-label="Show">
+          <option value="all">Everything ({items.length})</option>
+          <option value="handoffs">Handoffs only</option>
+          {#each project.nodes as n (n.id)}<option value={n.id}>{n.label}</option>{/each}
+        </select>
         <div class="atwrap"><AutoTalkBar {project} /></div>
       </div>
 
-      <div class="split" class:one={narrow}>
+      <div class="split" class:one={narrow || timeline}>
         {#if showLanes}
           <!-- ===== swimlanes ===== -->
           <div class="lanes" bind:this={lanesEl} aria-label="Swimlanes">
             <div class="lgrid" style="width: max(100%, {lanes.length * 210}px); grid-template-columns: repeat({lanes.length}, minmax(0, 1fr)); grid-template-rows: 40px repeat({Math.max(1, shown.length)}, auto)">
               {#each lanes as id, i (id)}
                 {@const n = project.nodes.find((x) => x.id === id)}
-                <div class="lhead" style="grid-column: {i + 1}; --h: {hue(id)}" title={label(id)}>
-                  <span class="dot {n ? roleStatus(n) : 'off'}"></span>
+                <div class="lhead" style="grid-column: {i + 1}" title={label(id)}>
+                  <Face label={label(id)} {id} status={n ? roleStatus(n) : 'off'} size={26} />
                   <span class="ellipsis">{label(id)}</span>
                   {#if n && isTeam(n)}<span class="chip">×{n.team}</span>{/if}
                 </div>
@@ -208,9 +216,9 @@
                   >
                     <span class="line" aria-hidden="true"></span>
                     <span class="acard">
-                      <b>{it.fromLabel} <span class="chev">›››</span> {it.toLabel}</b>
+                      <b>{it.fromLabel} → {it.toLabel}</b>
                       <span class="ellipsis t">{cardTitle(it.body)}</span>
-                      <span class="meta">{clock(shownAt(it))}{#if !it.delivered} · not delivered{/if}{#if isLongNote(it.body)} · <span class="long">long</span>{/if}</span>
+                      <span class="meta">{clock(shownAt(it))}{#if !it.delivered}{' · '}not delivered{/if}{#if isLongNote(it.body)}{' · '}<span class="long">long</span>{/if}</span>
                     </span>
                   </button>
                 {:else}
@@ -219,13 +227,13 @@
                     class:on
                     class:you={isYou(it.author)}
                     data-card={it.key}
-                    style="grid-column: {col(it.role)}; grid-row: {r + 2}; --h: {hue(it.role)}"
+                    style="grid-column: {col(it.role)}; grid-row: {r + 2}"
                     title="{it.author}: {cardTitle(it.body, 200)}"
                     onclick={() => pick(it.key)}
                   >
-                    <span class="who"><span class="av">{isYou(it.author) ? 'YOU' : initials(it.author)}</span><span class="ellipsis">{it.author}</span></span>
+                    <span class="who"><span class="ellipsis">{it.author}</span></span>
                     <span class="ellipsis t">{cardTitle(it.body)}</span>
-                    <span class="meta">{clock(shownAt(it))}{#if isLongNote(it.body)} · <span class="long">long</span>{/if}</span>
+                    <span class="meta">{clock(shownAt(it))}{#if isLongNote(it.body)}{' · '}<span class="long">long</span>{/if}</span>
                   </button>
                 {/if}
               {/each}
@@ -240,22 +248,20 @@
           <!-- ===== chat ===== -->
           <div class="feed" bind:this={chatEl} onscroll={onChatScroll} aria-label="Messages">
             {#each shown as it (it.key)}
-              {@const h = hue(roleOfAuthor(it))}
-              <article class="msg" data-key={it.key} class:handoff={it.kind === 'handoff'} class:you={isYou(it.author)} class:flash={it.key === selected} class:here={it.key === inView} style="--h: {h}">
-                <button class="avatar" title="Open {it.author}'s session" onclick={() => jump(it)}>{isYou(it.author) ? 'YOU' : initials(it.author)}</button>
+              <article class="msg" data-key={it.key} class:handoff={it.kind === 'handoff'} class:you={isYou(it.author)} class:flash={it.key === selected} class:here={it.key === inView}>
+                {#if isYou(it.author)}<span class="avatar me">You</span>{:else}<button class="avatar" title="Open {it.author}'s session" aria-label="Open {it.author}'s session" onclick={() => jump(it)}><Face label={label(roleOfAuthor(it))} id={roleOfAuthor(it)} size={38} /></button>{/if}
                 <div class="bubble">
                   <header>
-                    <b class="ellipsis author">{it.author}</b>
+                    <b class="ellipsis author">{isYou(it.author) ? 'You' : it.author}</b>
                     {#if it.kind === 'handoff'}
-                      <span class="route"><span class="chev">›››</span> {it.toLabel}</span>
-                      <span class="chip">handoff</span>
-                      {#if !it.delivered}<span class="chip new">not delivered yet</span>{/if}
+                      <span class="route">{isYou(it.author) ? 'wrote to' : answers.has(it.key) ? 'answered' : 'asked'} <b>{it.toLabel}</b></span>
+                      {#if !it.delivered}<span class="new">not delivered yet</span>{/if}
                     {:else}
                       <span class="route muted">in {it.roleLabel} team</span>
                     {/if}
                     {#if isLongNote(it.body)}<span class="chip long" title="Over 40 lines: only the first part is delivered, plus where to read the rest">long</span>{/if}
                     <span class="spacer"></span>
-                    <span class="time mono" title={it.time}>{when(shownAt(it))}</span>
+                    <span class="time" title={it.time}>{when(shownAt(it))}</span>
                   </header>
                   <!-- miniMarkdown escapes all HTML first -->
                   <pre>{@html miniMarkdown(expanded[it.key] || !isLong(it.body) ? it.body : clip(it.body) + '\n…')}</pre>
@@ -266,7 +272,7 @@
               </article>
             {:else}
               <div class="empty">
-                <Icon name="chat" size={30} stroke={1.2} />
+                <Icon name="talk" size={32} />
                 <h3>No messages yet</h3>
                 <p>When roles hand work to each other, or team members post in their team channel, it shows up here live.</p>
               </div>
@@ -284,7 +290,7 @@
             {#each targets as t (t.key)}<option value={t.key}>{t.name}</option>{/each}
           </select>
           <textarea bind:value={text} placeholder="Write as you… (Ctrl+Enter sends)" onkeydown={(e) => e.key === 'Enter' && e.ctrlKey && send()}></textarea>
-          <button class="btn primary" disabled={!text.trim()} onclick={send}><Icon name="send" size={13} /> Send</button>
+          <button class="btn primary" disabled={!text.trim()} onclick={send}><Icon name="send" size={15} /> Send</button>
         {:else}
           <span class="muted small">Link roles on the Board or make a role a team (Inspector › Team) to talk here.</span>
         {/if}
@@ -296,54 +302,15 @@
 <style>
   .talk {
     height: 100%;
-    display: grid;
-    grid-template-columns: 190px minmax(0, 1fr);
     background: var(--bg);
+    --behind: var(--bg);
   }
-  .filters {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    padding: 14px 8px;
-    border-right: 1px solid var(--line);
-    background: var(--surface);
-    overflow-y: auto;
-    min-width: 0;
-  }
-  .pad {
-    padding: 0 8px 6px;
-  }
-  .top {
-    margin-top: 12px;
-  }
-  .f {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    height: 30px;
-    padding: 0 8px;
-    border-radius: 7px;
-    color: var(--fg-2);
-    text-align: left;
-    min-width: 0;
-    white-space: nowrap;
-  }
-  .f:hover {
-    background: var(--surface-3);
-  }
-  .f.on {
-    background: color-mix(in srgb, var(--accent) 16%, var(--surface-3));
-    color: var(--fg);
-  }
-  .n {
-    font: 11px var(--mono);
-    color: var(--muted);
-  }
-  .grow {
-    flex: 1;
-    min-width: 0;
+  .flt {
+    flex: none;
+    width: 170px;
   }
   .main {
+    height: 100%;
     position: relative;
     display: flex;
     flex-direction: column;
@@ -356,8 +323,7 @@
     align-items: center;
     gap: 10px;
     min-height: 62px;
-    padding: 8px 14px;
-    border-bottom: 1px solid var(--line);
+    padding: 8px 20px;
   }
   .atwrap {
     position: relative;
@@ -410,19 +376,15 @@
     gap: 7px;
     min-width: 0;
     padding: 0 10px;
-    font: 600 11.5px var(--mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font: var(--head-w) var(--t-m) var(--head);
     white-space: nowrap;
     background: var(--bg);
     border-bottom: 1px solid var(--line);
-    box-shadow: inset 0 -2px 0 hsl(var(--h) 60% 55% / 0.6);
   }
   .lbg {
     grid-row-start: 2;
-    border-radius: 10px;
-    background: linear-gradient(180deg, color-mix(in srgb, var(--surface) 70%, transparent), transparent);
-    border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+    border-radius: var(--r-m);
+    background: var(--surface);
     pointer-events: none;
   }
   .card,
@@ -438,22 +400,19 @@
     gap: 3px;
     margin: 0 6px;
     padding: 7px 9px;
-    border-radius: 9px;
-    background: var(--surface);
-    border: 1px solid hsl(var(--h) 50% 45% / 0.45);
-    font-size: 12px;
-  }
-  .card.you {
-    border-color: var(--accent);
+    border-radius: var(--r-m);
+    background: var(--surface-2);
+    border: 1px solid var(--line-2);
+    font-size: var(--t-s);
   }
   .card:hover,
   .arrow:hover .acard {
-    border-color: var(--accent);
+    border-color: var(--muted);
   }
   .card.on,
   .arrow.on .acard {
     border-color: var(--accent);
-    box-shadow: 0 0 0 1px var(--accent), 0 0 18px color-mix(in srgb, var(--accent) 35%, transparent);
+    box-shadow: 0 0 0 1px var(--accent);
   }
   .who {
     display: flex;
@@ -461,22 +420,13 @@
     gap: 6px;
     min-width: 0;
     font-weight: 600;
-    font-size: 11.5px;
-    color: hsl(var(--h) var(--who-tone));
-  }
-  .av {
-    flex: none;
-    font: 700 9px var(--mono);
-    padding: 1px 4px;
-    border-radius: 4px;
-    background: hsl(var(--h) 45% 22%);
-    color: hsl(var(--h) 80% 82%);
+    font-size: var(--t-s);
   }
   .t {
     color: var(--fg-2);
   }
   .meta {
-    font: 10.5px var(--mono);
+    font-size: var(--t-xs);
     color: var(--muted);
     white-space: nowrap;
   }
@@ -492,8 +442,7 @@
     grid-area: 1 / 1;
     height: 2px;
     margin: 0 18px;
-    background: linear-gradient(90deg, transparent, var(--accent) 15%, var(--accent) 85%, transparent);
-    box-shadow: 0 0 10px var(--accent);
+    background: var(--accent);
   }
   .arrow::after {
     content: '';
@@ -512,7 +461,7 @@
     transform: translateY(-50%) rotate(-135deg);
   }
   .arrow.pending .line {
-    background: repeating-linear-gradient(90deg, var(--warn) 0 8px, transparent 8px 14px);
+    background: repeating-linear-gradient(90deg, var(--attn) 0 8px, transparent 8px 14px);
     box-shadow: none;
   }
   .acard {
@@ -524,89 +473,76 @@
     max-width: min(420px, 86%);
     min-width: 0;
     padding: 6px 10px;
-    border-radius: 9px;
-    font-size: 12px;
-    background: color-mix(in srgb, var(--surface) 96%, var(--accent));
-    border: 1px solid color-mix(in srgb, var(--accent) 60%, var(--line-2));
+    border-radius: var(--r-m);
+    font-size: var(--t-s);
+    background: var(--surface-2);
+    border: 1px solid var(--line-2);
   }
   .acard b {
-    font-size: 11.5px;
+    font-size: var(--t-s);
     white-space: nowrap;
-  }
-  .chev {
-    font: 600 11px var(--mono);
-    letter-spacing: -0.12em;
-    color: var(--accent);
   }
   .small-empty {
     position: absolute;
     inset: 60px 0 auto;
     text-align: center;
     color: var(--muted);
-    font-size: 12.5px;
+    font-size: var(--t-m);
   }
 
   /* ---- chat ---- */
   .feed {
     overflow-y: auto;
-    padding: 16px 18px 16px;
+    padding: 10px 24px 20px;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 22px;
     min-width: 0;
   }
   .msg {
     display: flex;
-    gap: 10px;
+    gap: 14px;
     width: 100%;
-    max-width: 880px;
+    max-width: 820px;
     margin: 0 auto;
   }
   .avatar {
     flex: none;
-    width: 32px;
-    height: 32px;
-    border-radius: 10px;
+    width: 38px;
+    height: 38px;
+  }
+  .avatar.me {
     display: grid;
     place-items: center;
-    font: 700 11px var(--mono);
-    color: hsl(var(--h) 80% 82%);
-    background: hsl(var(--h) 45% 22%);
-    border: 1px solid hsl(var(--h) 60% 45% / 0.6);
-  }
-  .msg.you .avatar {
-    color: var(--accent-fg);
-    background: color-mix(in srgb, var(--accent) 22%, var(--surface));
-    border-color: var(--accent);
-    font-size: 9px;
+    border-radius: 50%;
+    font-size: var(--t-xs);
+    font-weight: 600;
+    background: var(--surface-3);
   }
   .bubble {
     flex: 1;
     min-width: 0;
-    padding: 9px 12px 10px;
-    border-radius: 4px 12px 12px 12px;
-    background: var(--surface);
-    border: 1px solid var(--line-2);
-    transition: box-shadow 0.3s, border-color 0.3s;
-  }
-  .msg.handoff .bubble {
-    border-color: color-mix(in srgb, var(--accent) 55%, var(--line-2));
-    background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 10%, var(--surface)), var(--surface) 60%);
-  }
-  .msg.here .bubble {
-    border-left: 3px solid var(--accent);
+    padding: 2px 0 0;
+    border-radius: var(--r-s);
+    transition: background 0.3s, box-shadow 0.3s;
   }
   .msg.flash .bubble {
-    border-color: var(--accent);
-    box-shadow: 0 0 0 1px var(--accent), 0 0 24px color-mix(in srgb, var(--accent) 35%, transparent);
+    background: var(--surface-2);
+    box-shadow: 0 0 0 10px var(--surface-2);
   }
   header {
     display: flex;
-    align-items: center;
-    gap: 8px;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 8px;
     margin-bottom: 5px;
-    font-size: 12.5px;
+    font-size: var(--t-m);
     min-width: 0;
+  }
+  .author,
+  .route b {
+    font: var(--head-w) var(--t-l)/1.3 var(--head);
+    color: var(--fg);
   }
   .author {
     min-width: 0;
@@ -616,16 +552,16 @@
     color: var(--fg-2);
     white-space: nowrap;
   }
-  .chip.new,
-  .chip.long {
-    color: var(--warn);
-    border-color: color-mix(in srgb, var(--warn) 50%, transparent);
+  .new {
+    font-size: var(--t-s);
+    color: var(--attn);
+    white-space: nowrap;
   }
   .spacer {
     flex: 1;
   }
   .time {
-    font-size: 10.5px;
+    font-size: var(--t-xs);
     color: var(--muted);
     white-space: nowrap;
   }
@@ -633,34 +569,33 @@
     margin: 0;
     white-space: pre-wrap;
     word-break: break-word;
-    font: 12.5px/1.55 var(--sans);
+    font: var(--t-m)/1.55 var(--sans);
     color: var(--fg);
   }
   pre :global(code) {
-    font: 11.5px var(--mono);
+    font: var(--t-s) var(--mono);
     padding: 0 4px;
-    border-radius: 4px;
+    border-radius: var(--r-s);
     background: var(--surface-3);
   }
   pre :global(b.h) {
     display: inline-block;
     margin-top: 4px;
-    color: var(--accent-fg);
   }
   .more {
     margin-top: 6px;
-    font-size: 12px;
+    font-size: var(--t-s);
     color: var(--accent-fg);
   }
   .typing {
     width: 100%;
-    max-width: 880px;
+    max-width: 820px;
     margin: 0 auto;
     display: flex;
     align-items: center;
     gap: 8px;
     color: var(--muted);
-    font-size: 12px;
+    font-size: var(--t-s);
     min-width: 0;
   }
   .dots {
@@ -673,7 +608,7 @@
     height: 5px;
     border-radius: 50%;
     background: var(--ok);
-    animation: blink 1.2s infinite ease-in-out;
+    animation: blink 1.2s infinite steps(3);
   }
   .dots i:nth-child(2) {
     animation-delay: 0.2s;
@@ -705,8 +640,6 @@
     gap: 8px;
     align-items: flex-end;
     padding: 10px 18px 14px;
-    border-top: 1px solid var(--line);
-    background: var(--surface);
     min-width: 0;
   }
   .compose select {
@@ -722,6 +655,6 @@
     resize: vertical;
   }
   .small {
-    font-size: 12px;
+    font-size: var(--t-s);
   }
 </style>

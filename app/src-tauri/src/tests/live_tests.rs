@@ -10,7 +10,7 @@ fn write(dir: &std::path::Path, name: &str, body: serde_json::Value) {
 
 fn me() -> (u32, String) {
     let pid = std::process::id();
-    (pid, proc_start(pid).expect("own /proc entry"))
+    (pid, proc_start(pid).expect("own start time"))
 }
 
 #[test]

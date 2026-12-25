@@ -1,17 +1,18 @@
-//! Claude account + live option lists. ORCA stores nothing: sign-in is Claude Code's own (`claude auth …`),
+//! Claude account + live option lists. Yeacrew stores nothing: sign-in is Claude Code's own (`claude auth …`),
 //! and the model / agent lists come straight from Claude Code's `initialize` answer (which costs no tokens).
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-fn claude() -> Command {
+pub(crate) fn claude() -> Command {
     let mut cmd = Command::new(crate::pty::claude_bin());
+    crate::pty::no_window(&mut cmd);
     for k in crate::pty::SESSION_MARKERS {
         cmd.env_remove(k);
     }
-    if std::env::var_os("ORCA_TEST_ISOLATION").is_some() {
-        for k in ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "ORCA_TEST_ISOLATION"] {
+    if std::env::var_os("YEACREW_TEST_ISOLATION").is_some() {
+        for k in ["XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "YEACREW_TEST_ISOLATION"] {
             cmd.env_remove(k);
         }
     }
@@ -25,7 +26,7 @@ pub async fn auth_status() -> serde_json::Value {
         let out = claude().args(["auth", "status", "--json"]).stdin(Stdio::null()).output();
         match out {
             Ok(o) => serde_json::from_slice(&o.stdout).unwrap_or_else(|_| serde_json::json!({ "loggedIn": false })),
-            Err(e) => serde_json::json!({ "loggedIn": false, "error": format!("could not run claude: {e}") }),
+            Err(e) => serde_json::json!({ "loggedIn": false, "error": crate::pty::start_error(e) }),
         }
     })
     .await
@@ -35,7 +36,7 @@ pub async fn auth_status() -> serde_json::Value {
 /// Starts `claude auth login` (it opens the browser itself). Returns at once; the UI polls `auth_status`.
 #[tauri::command]
 pub fn auth_login() -> Result<(), String> {
-    let mut c = claude().args(["auth", "login"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("could not run claude: {e}"))?;
+    let mut c = claude().args(["auth", "login"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(crate::pty::start_error)?;
     std::thread::spawn(move || {
         let _ = c.wait();
     });
@@ -65,7 +66,7 @@ pub async fn claude_info(cwd: Option<String>) -> Result<serde_json::Value, Strin
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()
-            .map_err(|e| format!("could not run claude: {e}"))?;
+            .map_err(crate::pty::start_error)?;
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
         let stdout = child.stdout.take().ok_or("no stdout")?;
         writeln!(stdin, "{}", serde_json::json!({ "type": "control_request", "request_id": "info-1", "request": { "subtype": "initialize" } })).map_err(|e| e.to_string())?;
@@ -107,7 +108,7 @@ pub async fn claude_info(cwd: Option<String>) -> Result<serde_json::Value, Strin
 #[tauri::command]
 pub async fn claude_latest() -> String {
     tauri::async_runtime::spawn_blocking(|| {
-        let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(3)).timeout(Duration::from_secs(8)).user_agent("orca").build();
+        let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(3)).timeout(Duration::from_secs(8)).user_agent("yeacrew").build();
         agent
             .get("https://registry.npmjs.org/@anthropic-ai/claude-code/latest")
             .call()
@@ -124,7 +125,7 @@ pub async fn claude_latest() -> String {
 #[tauri::command]
 pub async fn claude_update() -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let o = claude().arg("update").stdin(Stdio::null()).output().map_err(|e| format!("could not run claude: {e}"))?;
+        let o = claude().arg("update").stdin(Stdio::null()).output().map_err(crate::pty::start_error)?;
         let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
         if o.status.success() { Ok(text.trim().to_string()) } else { Err(text.trim().to_string()) }
     })

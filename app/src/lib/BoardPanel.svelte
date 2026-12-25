@@ -8,6 +8,7 @@
   } from './state.svelte.js';
   import { fmtTokens, shortModel, STATUS_LABEL, isTeam, teamSize } from './logic.js';
   import Icon from './Icon.svelte';
+  import Face from './Face.svelte';
   import MemberTabs from './MemberTabs.svelte';
   import ViewSwitch from './ViewSwitch.svelte';
 
@@ -50,8 +51,7 @@
   onpointerdown={grab}
 >
   <div class="head">
-    <span class="stripe"></span>
-    <span class="dot {status}" title={STATUS_LABEL[status]}></span>
+    <span class="fc" title={STATUS_LABEL[status]}><Face label={node.label} id={node.id} {status} size={open ? 32 : 28} /></span>
     <span class="name" title={node.label}>{node.label}</span>
     {#if team}
       <MemberTabs {node} compact={!open || rect.w < 470} />
@@ -64,20 +64,20 @@
       <span class="sess ellipsis">{active ? sessionTitle(active.id) : 'no session yet'}</span>
     {/if}
     {#if mail}
-      <button class="badge" title="{mail} handoff(s) waiting — deliver" onclick={() => deliverToNode(project, node)}>✉ {mail}</button>
+      <button class="badge" title="{mail} handoff(s) waiting — deliver" onclick={() => deliverToNode(project, node)}>{mail}</button>
     {/if}
     <span class="tok mono" title="Tokens today">{fmtTokens(used)}{#if bud.limit}/{fmtTokens(bud.limit)}{/if}</span>
     {#if open && tab?.started}<ViewSwitch {tab} compact />{/if}
     {#if open && tab?.started && !tab.exited && tab.view !== 'chat'}
-      <button class="icon sm" title="Attach files (or drop them on the window)" aria-label="Attach files to {node.label}" onclick={() => pickAndAttach(tab)}><Icon name="clip" size={13} /></button>
+      <button class="icon sm" title="Attach files (or drop them on the window)" aria-label="Attach files to {node.label}" onclick={() => pickAndAttach(tab)}><Icon name="plus" size={15} /></button>
     {/if}
     {#if open}
-      <button class="icon sm" title="Open in Focus" aria-label="Open {node.label} in Focus" onclick={() => openNode(project, node)}><Icon name="expand" size={13} /></button>
+      <button class="icon sm" title="Open in Focus" aria-label="Open {node.label} in Focus" onclick={() => openNode(project, node)}><Icon name="expand" size={15} /></button>
     {/if}
     <button class="icon sm" title={open ? 'Collapse to a bar' : 'Open as a window'} aria-label={open ? 'Collapse' : 'Open'} onclick={ontoggle}>
-      <Icon name={open ? 'collapse' : 'expand'} size={13} />
+      <Icon name={open ? 'collapse' : 'expand'} size={15} />
     </button>
-    <button class="handle" title="Drag onto another role to link them" aria-label="Link {node.label} to another role" onpointerdown={(e) => { e.stopPropagation(); onlink(e); }}>›››</button>
+    <button class="handle" title="Drag onto another role to link them" aria-label="Link {node.label} to another role" onpointerdown={(e) => { e.stopPropagation(); onlink(e); }}><Icon name="flow" size={16} /></button>
   </div>
 
   {#if open}
@@ -111,60 +111,49 @@
     position: absolute;
     display: flex;
     flex-direction: column;
-    border-radius: 10px;
-    background: color-mix(in srgb, var(--surface) 92%, transparent);
-    border: 1px solid var(--off);
+    border-radius: var(--r-l);
+    background: var(--surface-2);
+    --behind: var(--surface-2);
+    border: 1.5px solid var(--line-2);
     box-shadow: 0 6px 24px rgb(0 0 0 / 0.35);
-    backdrop-filter: blur(6px);
     user-select: none;
     touch-action: none;
   }
   .panel.working {
-    border-color: var(--ok);
-    box-shadow: var(--glow) color-mix(in srgb, var(--ok) 28%, transparent), 0 6px 24px rgb(0 0 0 / 0.35);
+    border-color: color-mix(in srgb, var(--ok) 55%, var(--line-2));
   }
   .panel.waiting {
-    border-color: var(--warn);
-    box-shadow: var(--glow) color-mix(in srgb, var(--warn) 24%, transparent), 0 6px 24px rgb(0 0 0 / 0.35);
+    border-color: var(--attn);
   }
   .panel.attention {
     border-color: var(--err);
-    box-shadow: var(--glow) color-mix(in srgb, var(--err) 30%, transparent), 0 6px 24px rgb(0 0 0 / 0.35);
   }
   .panel.selected {
-    outline: 1px solid color-mix(in srgb, var(--accent) 80%, transparent);
+    outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
     outline-offset: 3px;
   }
   .head {
-    height: 38px;
+    height: 46px;
     flex: none;
     display: flex;
     align-items: center;
-    gap: 7px;
-    padding: 0 4px 0 0;
-    border-radius: 10px;
+    gap: 9px;
+    padding: 0 8px 0 11px;
+    border-radius: var(--r-l);
     cursor: grab;
-    background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 16%, transparent), transparent 60%);
     min-width: 0;
   }
   .open .head {
-    border-radius: 10px 10px 0 0;
+    border-radius: var(--r-l) var(--r-l) 0 0;
     border-bottom: 1px solid var(--line);
   }
-  .stripe {
-    width: 3px;
-    height: 18px;
-    margin-left: 8px;
-    border-radius: 2px;
-    background: var(--accent);
-    box-shadow: 0 0 8px var(--accent);
+  .fc {
+    display: grid;
     flex: none;
   }
   .name {
     white-space: nowrap;
-    font: 600 12px var(--mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font: var(--head-w) var(--t-m) var(--head);
     flex: 0 0 auto;
     max-width: 180px;
     overflow: hidden;
@@ -183,7 +172,7 @@
     min-width: 0;
     height: 24px;
     padding: 0 6px;
-    font-size: 12px;
+    font-size: var(--t-s);
     background: transparent;
     border-color: transparent;
     color: var(--fg-2);
@@ -197,7 +186,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     flex-shrink: 1 !important;
-    font-size: 10.5px;
+    font-size: var(--t-xs);
     color: var(--muted);
     flex: none;
   }
@@ -208,21 +197,21 @@
     flex: none;
     height: 24px;
     padding: 0 6px;
-    border-radius: 6px;
-    font: 600 11px var(--mono);
-    letter-spacing: -0.12em;
-    color: var(--accent-fg);
+    border-radius: var(--r-s);
+    color: var(--muted);
     cursor: crosshair;
   }
   .handle:hover {
-    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    background: var(--hover);
+    color: var(--fg);
   }
   .body {
     position: relative;
     flex: 1;
     min-height: 0;
-    background: var(--term-bg);
-    border-radius: 0 0 10px 10px;
+    background: var(--bg);
+    border-radius: 0 0 calc(var(--r-l) - 2px) calc(var(--r-l) - 2px);
+    overflow: hidden;
     cursor: default;
     user-select: text;
   }
@@ -237,7 +226,7 @@
     align-items: center;
     justify-content: center;
     gap: 10px;
-    font-size: 12px;
+    font-size: var(--t-s);
   }
   .mini {
     position: absolute;
@@ -247,10 +236,10 @@
     align-items: center;
     gap: 8px;
     padding: 5px 6px 5px 10px;
-    border-radius: 8px;
+    border-radius: var(--r-m);
     background: var(--surface);
     border: 1px solid var(--line-2);
-    font-size: 12px;
+    font-size: var(--t-s);
   }
   .grip {
     position: absolute;
@@ -259,7 +248,7 @@
     width: 16px;
     height: 16px;
     cursor: nwse-resize;
-    background: linear-gradient(135deg, transparent 50%, color-mix(in srgb, var(--accent) 60%, transparent) 50%);
-    border-bottom-right-radius: 10px;
+    background: linear-gradient(135deg, transparent 50%, var(--line-2) 50%);
+    border-bottom-right-radius: 16px;
   }
 </style>

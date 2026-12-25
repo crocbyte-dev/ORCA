@@ -522,3 +522,81 @@ fn empty_subagent_file_adds_no_rows() {
     std::fs::write(sub.join("agent-1.jsonl"), "").unwrap();
     assert!(f.get("a").usage.is_empty());
 }
+
+fn asked(id: &str, ts: &str) -> String {
+    serde_json::json!({ "type": "user", "uuid": id, "timestamp": ts, "cwd": "/p", "message": { "role": "user", "content": id } }).to_string()
+}
+
+fn copied_from(ids: &[&str]) -> String {
+    let s: Vec<_> = ids.iter().map(|i| serde_json::json!({ "type": "claude_code_session", "id": i, "via": "fork" })).collect();
+    format!(r#"{{"type":"derived-from","v":1,"sessions":{}}}"#, serde_json::Value::from(s))
+}
+
+fn replaced_in(f: &Fixture, id: &str) -> Option<String> {
+    scan_root(&f.cache, &f.root).into_iter().find(|s| s.id == id).unwrap().replaced_by
+}
+
+#[test]
+fn the_time_is_that_of_the_last_message_not_of_the_file() {
+    let f = Fixture::new();
+    f.write("a", &[user("hi"), assistant("yo"), r#"{"type":"cost-state","sessionId":"a"}"#.into()]);
+    f.write("b", &[asked("q", "2026-11-02T10:00:00Z")]);
+    let all = scan_root(&f.cache, &f.root);
+    assert_eq!(all.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["b", "a"]);
+    assert_eq!(all[1].last_at, millis("2026-11-01T10:00:05Z").unwrap());
+}
+
+#[test]
+fn an_edited_chat_is_replaced_by_its_copy_until_you_write_in_it_again() {
+    let f = Fixture::new();
+    let (q1, q2) = (asked("q1", "2026-11-01T10:00:00Z"), asked("q2", "2026-11-01T10:05:00Z"));
+    f.write("a", &[q1.clone(), q2]);
+    f.write("b", &[copied_from(&["a"]), q1.clone()]);
+    assert_eq!(replaced_in(&f, "a"), None, "the copy has nothing of its own yet");
+    f.write("b", &[copied_from(&["a"]), q1.clone(), asked("q2b", "2026-11-01T10:06:00Z")]);
+    // the copy between b and c was deleted
+    f.write("c", &[copied_from(&["a", "b", "gone"]), q1, asked("q3", "2026-11-01T10:09:00Z")]);
+    assert_eq!(replaced_in(&f, "a").as_deref(), Some("b"));
+    assert_eq!(replaced_in(&f, "b").as_deref(), Some("c"));
+    assert_eq!(replaced_in(&f, "c"), None);
+    let mut file = std::fs::OpenOptions::new().append(true).open(f.path("a")).unwrap();
+    writeln!(file, "{}", asked("again", "2026-11-01T11:00:00Z")).unwrap();
+    assert_eq!(replaced_in(&f, "a"), None, "used again: a chat of its own");
+}
+
+fn reply_now(id: &str, out: u64) -> String {
+    serde_json::json!({ "type": "assistant", "timestamp": chrono::Utc::now().to_rfc3339(),
+        "message": { "id": id, "role": "assistant", "content": [], "usage": { "input_tokens": 0, "output_tokens": out } } })
+    .to_string()
+}
+
+#[test]
+fn replies_copied_by_an_edit_count_once() {
+    let f = Fixture::new();
+    f.write("a", &[reply_now("m1", 100), reply_now("m2", 10)]);
+    f.write("b", &[copied_from(&["a"]), reply_now("m1", 100), reply_now("m3", 5)]);
+    f.write("c", &[copied_from(&["a", "b"]), reply_now("m1", 100), reply_now("m3", 5), reply_now("m4", 2)]);
+    let out = |f: &Fixture| {
+        let mut v: Vec<_> = scan_root(&f.cache, &f.root).into_iter().map(|s| (s.id, s.usage.iter().map(|u| u.tokens.output_tokens).sum::<u64>())).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(out(&f), [("a".to_string(), 110), ("b".into(), 5), ("c".into(), 2)]);
+    assert_eq!(out(&f), out(&f), "the same on every scan");
+    std::fs::remove_file(f.path("a")).unwrap();
+    assert_eq!(out(&f), [("b".to_string(), 105), ("c".into(), 2)], "the first one deleted: the next one has it");
+}
+
+/// Real data: cargo test --lib real_usage -- --ignored --nocapture
+#[test]
+#[ignore]
+fn real_usage_per_chat() {
+    let root = crate::chats::claude_dir().unwrap().join("projects");
+    for s in scan_root(&Cache::default(), &root) {
+        let mut d: BTreeMap<String, Tokens> = BTreeMap::new();
+        s.usage.iter().filter(|u| !u.sub).for_each(|u| d.entry(u.day.clone()).or_default().add(u.tokens));
+        for (day, t) in d {
+            println!("USE {} {day} {} {} {} {}", s.id, t.input_tokens, t.cache_creation_input_tokens, t.cache_read_input_tokens, t.output_tokens);
+        }
+    }
+}

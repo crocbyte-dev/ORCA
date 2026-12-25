@@ -1,57 +1,132 @@
-/* ORCA — design tokens. Dark "mission control" look by default; a calm light variant for daylight. */
+/* Yeacrew — design tokens. Soft: warm greys, round corners, colour only where it says something. */
+@import '@fontsource-variable/bricolage-grotesque';
+@import '@fontsource-variable/figtree';
+@import '@fontsource-variable/nunito';
+@import '@fontsource-variable/atkinson-hyperlegible-next';
+@import '@fontsource-variable/funnel-display';
+@import '@fontsource-variable/hanken-grotesk';
+@import '@fontsource-variable/ibm-plex-sans';
+@import '@fontsource/saira-semi-condensed/500.css';
+@import '@fontsource/saira-semi-condensed/600.css';
+@import '@fontsource/saira-semi-condensed/700.css';
 @import '@fontsource-variable/inter';
 @import '@fontsource-variable/jetbrains-mono';
 
 :root {
-  --sans: 'Inter Variable', Inter, system-ui, 'Segoe UI', Ubuntu, sans-serif;
+  /* --sans, --head, --head-w follow Settings › Font (state.applyTheme); these are the defaults */
+  --sans: 'Figtree Variable', system-ui, 'Segoe UI', Ubuntu, sans-serif;
+  --head: 'Bricolage Grotesque Variable', 'Figtree Variable', system-ui, sans-serif;
+  --head-w: 650;
+  --chat-scale: 1;
   --mono: 'JetBrains Mono Variable', 'JetBrains Mono', 'DejaVu Sans Mono', monospace;
-  --radius: 10px;
-  --glow: 0 0 22px;
+  /* the only text sizes and corner sizes in Yeacrew */
+  --t-xs: 12px;
+  --t-s: 12.5px;
+  --t-m: 14px;
+  --t-l: 16px;
+  --t-xl: 21px;
+  --t-hero: 28px;
+  --r-s: 8px;
+  --r-m: 12px;
+  --r-l: 18px;
+  --r-pill: 999px;
+  --radius: var(--r-m);
 }
 
-/* ---- themes: data-theme is always set by the app (system resolves to midnight / daylight) ---- */
-/* Midnight — deep navy, violet glow (also the look before the app has loaded, and what the other
-   themes start from). data-theme can sit on any element: a chat pane can have its own theme. */
+/* ---- themes: data-theme is always set by the app (system resolves to soft / soft-light) ---- */
+/* Soft dark — warm grey (also the look before the app has loaded, and what the other themes start from).
+   data-theme can sit on any element: a chat pane can have its own theme. */
 :root,
 [data-theme] {
-  --bg: #07090d; /* board / deepest */
-  --surface: #0d1117; /* toolbar, sidebar, inspector */
-  --surface-2: #111722; /* inputs, cards */
-  --surface-3: #18202c; /* hover, selected */
-  --line: #1c2430;
-  --line-2: #2a3442;
-  --fg: #e6edf5;
-  --fg-2: #c3ccd8;
-  --muted: #8a94a6; /* 6:1 on --surface */
-  --term-bg: #080b10;
-  --grid: rgba(140, 180, 255, 0.05);
-  --theme-accent: #a78bfa;
-  --accent-share: 62%;
+  --bg: #26232b; /* the work area */
+  --surface: #1b191f; /* around it: toolbar, sidebar, inspector */
+  --surface-2: #322e39; /* cards, inputs, menus */
+  --surface-3: #403b49; /* selected, buttons */
+  --line: #3b3643;
+  --line-2: #4b4555;
+  --fg: #f1eef4;
+  --fg-2: #d8d2de;
+  --muted: #b0a9ba; /* 6:1 on --surface-2 */
+  --term-bg: #1d1a21;
+  --grid: rgba(255, 255, 255, 0.035);
+  --theme-accent: #ab98f5;
+  --accent-share: 78%;
   --accent-with: #fff;
-  --chat-bg: var(--term-bg);
+  --chat-bg: var(--bg);
   /* tool names, diffs, speakers in chats */
-  --t-read: #93c5fd;
-  --t-bash: #86efac;
-  --t-other: #d8b4fe;
-  --t-add: #86efac;
-  --t-del: #fca5a5;
-  --who-tone: 70% 78%;
-  --ok: #32d74b;
-  --warn: #ff9f0a;
-  --err: #ff453a;
-  --off: #5b6574;
-  --shadow: 0 16px 48px rgb(0 0 0 / 0.5);
+  --t-read: #a9c6f5;
+  --t-bash: #a5d9b9;
+  --t-other: #d5bdf3;
+  --t-add: #a5d9b9;
+  --t-del: #f5b0ac;
+  --who-tone: 45% 78%;
+  --ok: #55c08a;
+  --warn: #f0a040;
+  --err: #ee6f68;
+  --off: #7d7588;
+  --on-accent: #1d1a22;
+  --on-attn: #231502;
+  --shadow: 0 14px 40px rgb(0 0 0 / 0.4);
   /* token chart (validated with the dataviz checker) */
   --series-1: #3987e5;
   --series-2: #d95926;
   color-scheme: dark;
 }
+/* Soft light */
+[data-theme='soft-light'] {
+  --bg: #ffffff;
+  --surface: #eceaf0;
+  --surface-2: #f4f2f7;
+  --surface-3: #e0dce8;
+  --line: #dfdbe6;
+  --line-2: #cbc5d5;
+  --fg: #26222d;
+  --fg-2: #453f4e;
+  --muted: #655e70;
+  --term-bg: #1d1a21; /* terminals stay dark: Claude Code's colours are made for it */
+  --grid: rgba(60, 40, 90, 0.05);
+  --theme-accent: #6246c9;
+  --accent-share: 86%;
+  --accent-with: #000;
+  --t-read: #2456b8;
+  --t-bash: #1c6b43;
+  --t-other: #7a35a8;
+  --t-add: #1c6b43;
+  --t-del: #a32f28;
+  --who-tone: 50% 34%;
+  --ok: #1c7f50;
+  --warn: #b85600;
+  --err: #bd362f;
+  --off: #8b8397;
+  --on-accent: #fff;
+  --on-attn: #fff;
+  --shadow: 0 14px 40px rgb(40 25 70 / 0.16);
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  color-scheme: light;
+}
+/* Midnight — deep navy */
+[data-theme='midnight'] {
+  --bg: #0b0f16;
+  --surface: #07090d;
+  --surface-2: #141b27;
+  --surface-3: #202a39;
+  --line: #1c2430;
+  --line-2: #2a3442;
+  --fg: #e6edf5;
+  --fg-2: #c3ccd8;
+  --muted: #8f9aad;
+  --term-bg: #080b10;
+  --grid: rgba(140, 180, 255, 0.04);
+  --theme-accent: #a78bfa;
+  --off: #5b6574;
+}
 /* Graphite — neutral grey, cool blue */
 [data-theme='graphite'] {
-  --bg: #0b0b0d;
-  --surface: #141417;
-  --surface-2: #1a1a1e;
-  --surface-3: #232328;
+  --bg: #151518;
+  --surface: #0d0d0f;
+  --surface-2: #1f1f24;
+  --surface-3: #2c2c33;
   --line: #26262c;
   --line-2: #34343c;
   --fg: #ececf0;
@@ -62,12 +137,12 @@
   --theme-accent: #7aa2ff;
   --off: #60606c;
 }
-/* Abyss — deep sea teal ("orca underwater") */
+/* Abyss — deep sea teal (from the days the app was called ORCA) */
 [data-theme='abyss'] {
-  --bg: #02100f;
-  --surface: #061b1d;
-  --surface-2: #0a2427;
-  --surface-3: #0f3034;
+  --bg: #061b1d;
+  --surface: #02100f;
+  --surface-2: #0c292c;
+  --surface-3: #143a3f;
   --line: #12302f;
   --line-2: #1d4442;
   --fg: #e2f4f1;
@@ -80,10 +155,10 @@
 }
 /* Nebula — dark purple, magenta */
 [data-theme='nebula'] {
-  --bg: #0c0714;
-  --surface: #150d22;
-  --surface-2: #1b122b;
-  --surface-3: #261a3a;
+  --bg: #150d22;
+  --surface: #0c0714;
+  --surface-2: #201533;
+  --surface-3: #2f2146;
   --line: #2a1e3c;
   --line-2: #3a2b52;
   --fg: #f1eafa;
@@ -96,10 +171,10 @@
 }
 /* Daylight — calm light variant */
 [data-theme='daylight'] {
-  --bg: #eef0f4;
-  --surface: #f7f7f9;
-  --surface-2: #ffffff;
-  --surface-3: #e8eaef;
+  --bg: #fcfcfd;
+  --surface: #e9ebf0;
+  --surface-2: #f1f3f7;
+  --surface-3: #dee1e9;
   --line: #dcdfe6;
   --line-2: #c9ced8;
   --fg: #16181d;
@@ -108,17 +183,18 @@
   --term-bg: #080b10; /* terminals stay dark: Claude Code's colours are made for it */
   --grid: rgba(40, 60, 110, 0.07);
   --theme-accent: #7c5cf0;
-  --accent-share: 70%;
+  --accent-share: 80%;
   --accent-with: #000;
-  --chat-bg: #fcfcfd;
+  --on-accent: #fff;
+  --on-attn: #fff;
   --t-read: #1d4ed8;
   --t-bash: #15803d;
   --t-other: #7e22ce;
   --t-add: #166534;
   --t-del: #991b1b;
   --who-tone: 60% 32%;
-  --ok: #1f9d3a;
-  --warn: #c76a00;
+  --ok: #1a7f3a;
+  --warn: #b85600;
   --err: #d62f24;
   --off: #8a919c;
   --shadow: 0 16px 48px rgb(20 30 60 / 0.18);
@@ -131,10 +207,13 @@
 [data-theme] {
   --accent: var(--theme-accent); /* overridden per project / chat with style="--accent: …" */
   color: var(--fg);
-  /* names used by the dialogs that predate ORCA's tokens */
-  --panel: var(--surface);
-  --hover: var(--surface-3);
-  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  /* names used by the dialogs that predate Yeacrew's tokens */
+  --panel: var(--surface-2);
+  /* How things answer the pointer. One ink (the text colour) at fixed strengths, so a click looks the same
+     everywhere and in every theme. Accent = selected or the main button. --attn = something needs you. */
+  --hover: color-mix(in srgb, var(--fg) 8%, transparent);
+  --press: color-mix(in srgb, var(--fg) 16%, transparent);
+  --attn: var(--warn);
 }
 
 /* the accent also tints small text (chips, handles): derived wherever --accent is set */
@@ -142,6 +221,8 @@
 [data-theme],
 [style*='--accent:'] {
   --accent-fg: color-mix(in srgb, var(--accent) var(--accent-share), var(--accent-with));
+  --accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --selected: color-mix(in srgb, var(--accent) 18%, transparent); /* the chosen one in a list of choices */
 }
 
 * {
@@ -152,9 +233,9 @@ html,
 body {
   margin: 0;
   height: 100%;
-  background: var(--bg);
+  background: var(--surface);
   color: var(--fg);
-  font: 13px/1.4 var(--sans);
+  font: var(--t-m)/1.4 var(--sans);
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
 }
@@ -166,10 +247,45 @@ button {
   border: none;
   padding: 0;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s, transform 0.12s;
+}
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--head);
+  font-weight: var(--head-w);
+  line-height: 1.2;
 }
 button:disabled {
   opacity: 0.45;
   cursor: default;
+}
+/* pressed: a wash over whatever the control already looks like (so no component needs its own) */
+button:active:not(:disabled),
+summary:active,
+.press:active:not(:has(button:active)) {
+  box-shadow: inset 0 0 0 100vmax var(--press) !important;
+}
+
+.btn:active:not(:disabled),
+.icon:active:not(:disabled) {
+  transform: scale(0.95);
+}
+/* the dot in an icon answers the pointer */
+.ico .n {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+button:hover > .ico .n {
+  animation: ico-pop 0.4s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+@keyframes ico-pop {
+  45% {
+    transform: scale(1.7);
+  }
 }
 
 input,
@@ -179,16 +295,72 @@ textarea {
   color: var(--fg);
   background: var(--surface-2);
   border: 1px solid var(--line-2);
-  border-radius: 8px;
-  padding: 6px 9px;
+  border-radius: var(--r-s);
+  padding: 7px 10px;
+}
+/* every checkbox is an on/off switch */
+input[type='checkbox'] {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 40px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--r-pill);
+  background: var(--line-2);
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+input[type='checkbox']::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--r-pill);
+  background: var(--fg-2);
+  transition: transform 0.25s cubic-bezier(0.3, 1.4, 0.5, 1), width 0.15s, background-color 0.2s;
+}
+input[type='checkbox']:checked {
+  background: var(--accent);
+}
+input[type='checkbox']:checked::before {
+  transform: translateX(16px);
+  background: var(--on-accent);
+}
+input[type='checkbox']:active:not(:disabled)::before {
+  width: 20px;
+}
+input[type='checkbox']:checked:active:not(:disabled)::before {
+  transform: translateX(12px);
+}
+input[type='checkbox']:disabled {
+  opacity: 0.45;
+}
+input[type='radio'] {
+  accent-color: var(--accent);
 }
 select {
-  height: 30px;
-  padding: 0 8px;
+  appearance: none;
+  height: 34px;
+  padding: 0 30px 0 11px;
+  text-overflow: ellipsis;
+  background: var(--surface-2) linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 16px center / 5px 5px no-repeat;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
+  background-position: right 16px center, right 11px center;
+}
+select option {
+  background: var(--surface-2);
+  color: var(--fg);
 }
 input:focus,
 select:focus,
 textarea:focus,
+summary:focus-visible,
+a:focus-visible,
 button:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--accent) 70%, transparent);
   outline-offset: 1px;
@@ -199,35 +371,37 @@ button:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 8px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--r-m);
   border: 1px solid var(--line-2);
-  color: var(--fg-2);
+  color: var(--fg);
+  font-weight: 550;
   white-space: nowrap;
 }
 .btn:hover:not(:disabled) {
-  background: var(--surface-3);
+  background: var(--hover);
   color: var(--fg);
 }
 .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #0b0716;
+  color: var(--on-accent);
   font-weight: 600;
 }
 .btn.primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent) 85%, #fff);
-  color: #0b0716;
+  background: color-mix(in srgb, var(--accent) 88%, var(--fg));
+  color: var(--on-accent);
 }
 .btn.danger {
   color: var(--err);
   border-color: color-mix(in srgb, var(--err) 45%, transparent);
 }
 .btn.small {
-  height: 26px;
-  padding: 0 9px;
-  font-size: 12px;
+  height: 30px;
+  padding: 0 11px;
+  font-size: var(--t-s);
+  border-radius: 10px;
 }
 .btn.ghost {
   border-color: transparent;
@@ -236,51 +410,82 @@ button:focus-visible {
 .icon {
   display: inline-grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
   color: var(--muted);
   flex: none;
 }
 .icon:hover:not(:disabled) {
-  background: var(--surface-3);
+  background: var(--hover);
   color: var(--fg);
 }
 .icon.on {
-  color: var(--accent-fg);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--fg);
+  background: var(--surface-3);
 }
 .icon.sm {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--r-s);
 }
 
-/* segmented control (Apple style) */
+/* a switch between views or values: the highlight glides to the chosen one (motion.js slide) */
 .seg {
   display: inline-flex;
-  padding: 2px;
-  border-radius: 9px;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--r-m);
   background: var(--surface-2);
-  border: 1px solid var(--line);
 }
 .seg button {
-  padding: 4px 13px;
-  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 26px;
+  padding: 2px 12px;
+  border-radius: 9px;
   color: var(--muted);
+  font-weight: 550;
+}
+.seg button:hover {
+  color: var(--fg);
 }
 .seg button.on {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+/* less important switches stay grey */
+.seg.quiet button.on {
   background: var(--surface-3);
   color: var(--fg);
-  font-weight: 500;
-  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.sliding {
+  position: relative;
+  isolation: isolate;
+}
+.sliding > button.on {
+  background: none !important;
+}
+.slide-pill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: -1;
+  border-radius: 9px;
+  background: var(--accent);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.28s cubic-bezier(0.3, 1.25, 0.5, 1), width 0.28s cubic-bezier(0.3, 1.25, 0.5, 1);
+}
+.quiet > .slide-pill {
+  background: var(--surface-3);
 }
 
-/* small monospaced caps label — the sci-fi readout */
+/* the small name of a group */
 .cap {
-  font: 600 10.5px/1 var(--mono);
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
+  font: 600 var(--t-s)/1.2 var(--sans);
   color: var(--muted);
 }
 .mono {
@@ -289,7 +494,7 @@ button:focus-visible {
 .muted {
   color: var(--muted);
 }
-/* Labels never wrap out of their box anywhere in ORCA: one line, "…" when too long (full text on hover). */
+/* Labels never wrap out of their box anywhere in Yeacrew: one line, "…" when too long (full text on hover). */
 .chip,
 .badge,
 .pill,
@@ -320,23 +525,30 @@ kbd,
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--off);
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--off);
   flex: none;
+}
+.dot:is(.working, .waiting, .attention, .replied, .idle) {
+  box-shadow: none;
+}
+.dot.idle {
+  background: var(--muted);
+}
+.dot.replied {
+  background: var(--attn);
 }
 .dot.working {
   background: var(--ok);
-  box-shadow: 0 0 8px var(--ok);
-  animation: orca-breathe 1.6s ease-in-out infinite;
+  animation: yeacrew-breathe 1.6s steps(4) infinite;
 }
 .dot.waiting {
   background: var(--warn);
-  box-shadow: 0 0 8px var(--warn);
 }
 .dot.attention {
   background: var(--err);
-  box-shadow: 0 0 8px var(--err);
 }
-@keyframes orca-breathe {
+@keyframes yeacrew-breathe {
   50% {
     opacity: 0.45;
   }
@@ -346,23 +558,22 @@ kbd,
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font: 600 10.5px/1 var(--mono);
-  padding: 3px 6px;
-  border-radius: 9px;
-  background: var(--warn);
-  color: #1b1200;
+  font: 650 var(--t-xs)/1 var(--sans);
+  padding: 3px 7px;
+  border-radius: var(--r-pill);
+  background: var(--attn);
+  color: var(--on-attn);
   flex: none;
 }
 .chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font: 500 11px/1 var(--mono);
-  padding: 3px 7px;
-  border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  color: var(--accent-fg);
-  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  font: 550 var(--t-xs)/1 var(--sans);
+  padding: 4px 8px;
+  border-radius: var(--r-s);
+  color: var(--fg-2);
+  background: var(--surface-3);
   flex: none;
 }
 
@@ -376,29 +587,29 @@ kbd,
 .backdrop {
   position: fixed;
   inset: 0;
-  background: rgb(3 5 9 / 0.6);
-  backdrop-filter: blur(3px);
+  background: rgb(10 8 14 / 0.55);
   display: grid;
   place-items: center;
   z-index: 60;
 }
 .sheet {
-  background: var(--surface);
-  border: 1px solid var(--line-2);
-  border-radius: 14px;
-  padding: 18px 20px;
-  box-shadow: var(--shadow), 0 0 0 1px color-mix(in srgb, var(--accent) 12%, transparent);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  padding: 20px 22px;
+  box-shadow: var(--shadow);
+  animation: rise 0.2s ease-out;
   max-height: calc(100vh - 48px);
   overflow-y: auto;
 }
 .sheet h3 {
   margin: 0 0 10px;
-  font-size: 15px;
+  font-size: var(--t-l);
 }
 
 .empty {
   color: var(--muted);
-  font-size: 12.5px;
+  font-size: var(--t-m);
 }
 
 ::-webkit-scrollbar {
@@ -407,16 +618,52 @@ kbd,
 }
 ::-webkit-scrollbar-thumb {
   background: var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--r-s);
   border: 2px solid transparent;
   background-clip: padding-box;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+::-webkit-scrollbar-button {
+  display: none;
+}
 
-@media (prefers-reduced-motion: reduce) {
-  .dot.working {
-    animation: none;
+/* touch screens have no hover: actions that wait for the mouse are always shown there */
+@media (hover: none) {
+  .acts,
+  .ai-acts,
+  .hover {
+    opacity: 1 !important;
   }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+/* Settings › Animations off, or the system asks for less motion: nothing moves */
+html[data-motion='off'] *,
+html[data-motion='off'] *::before,
+html[data-motion='off'] *::after {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* What an open right-click menu belongs to (ContextMenu.svelte): looks hovered until the menu closes. */
+[data-menu-open] {
+  background-image: linear-gradient(var(--hover), var(--hover)) !important;
+  box-shadow: inset 0 0 0 1px var(--line-2) !important;
+  color: var(--fg);
 }

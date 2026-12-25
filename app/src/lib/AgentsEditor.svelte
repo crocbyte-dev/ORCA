@@ -189,7 +189,7 @@
   .dialog {
     background: var(--panel);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: var(--r-m);
     padding: 16px 18px;
     width: min(640px, calc(100vw - 32px));
     max-height: calc(100vh - 40px);
@@ -198,14 +198,14 @@
   }
   h3 {
     margin: 0 0 10px;
-    font-size: 15px;
+    font-size: var(--t-l);
   }
   .muted {
     color: var(--muted);
     font-weight: 400;
   }
   .small {
-    font-size: 11.5px;
+    font-size: var(--t-s);
   }
   .err {
     color: var(--err);
@@ -217,7 +217,7 @@
     margin-bottom: 8px;
   }
   .note {
-    font-size: 12px;
+    font-size: var(--t-s);
     color: var(--muted);
     line-height: 1.45;
     margin: 4px 0 10px;
@@ -229,7 +229,7 @@
   }
   .agent {
     border: 1px solid var(--line);
-    border-radius: 7px;
+    border-radius: var(--r-m);
   }
   .agent.open {
     border-color: var(--muted);
@@ -246,15 +246,15 @@
   }
   .caret {
     color: var(--muted);
-    font-size: 10px;
+    font-size: var(--t-xs);
   }
   .aname {
     font-weight: 600;
   }
   .tag {
-    font-size: 10.5px;
+    font-size: var(--t-xs);
     border: 1px solid var(--line);
-    border-radius: 4px;
+    border-radius: var(--r-s);
     padding: 0 5px;
   }
   .agent-body {
@@ -267,7 +267,7 @@
     display: flex;
     flex-direction: column;
     gap: 3px;
-    font-size: 12px;
+    font-size: var(--t-s);
     color: var(--muted);
   }
   .agent-body .block,
@@ -288,11 +288,11 @@
   textarea {
     height: 90px;
     resize: vertical;
-    font: 12.5px/1.45 'JetBrains Mono', 'DejaVu Sans Mono', monospace;
+    font: var(--t-m)/1.45 'JetBrains Mono', 'DejaVu Sans Mono', monospace;
     color: var(--fg);
     background: var(--bg);
     border: 1px solid var(--line);
-    border-radius: 6px;
+    border-radius: var(--r-s);
     padding: 6px 8px;
   }
   .danger {
@@ -310,19 +310,19 @@
     margin: 4px 0 10px;
     padding: 6px 8px;
     border: 1px dashed var(--line);
-    border-radius: 6px;
+    border-radius: var(--r-s);
   }
   .add.recommended > span {
     flex-basis: 100%;
   }
   .btn.small {
     padding: 2px 8px;
-    font-size: 12px;
+    font-size: var(--t-s);
   }
   .usage {
     width: 100%;
     border-collapse: collapse;
-    font-size: 12px;
+    font-size: var(--t-s);
     font-variant-numeric: tabular-nums;
     margin-top: 6px;
   }

@@ -23,6 +23,8 @@
   import { app, attach, markExited, onTrustPrompt, toast, setAsking, markSeen, copyText, sessionLook } from './state.svelte.js';
   import { trustPromptKind, yesSelected, looksLikeQuestion, TRUST_DOWN, TRUST_ENTER, uriListToPaths, attachText } from './logic.js';
 
+  import { phoneArgs } from './follow.svelte.js';
+
   let { tab, blocked = false } = $props();
   let el = null; // created imperatively so it can move between views without Svelte owning its place
   let term;
@@ -34,22 +36,22 @@
     const { cols, rows } = term;
     fit.fit();
     if (term.cols !== cols || term.rows !== rows)
-      invoke('pty_resize', { id: tab.termId, cols: term.cols, rows: term.rows, provider: tab.provider ?? null }).catch(() => {});
+      invoke('pty_resize', { id: tab.termId, cols: term.cols, rows: term.rows }).catch(() => {});
   }
 
   onMount(() => {
     const id = tab.termId;
     const sessionId = tab.sessionId;
     el = document.createElement('div');
-    el.className = 'orca-term';
+    el.className = 'yeacrew-term';
     el.addEventListener('pointerdown', () => {
       app.focusTerm = id;
       markSeen(tab.sessionId);
     });
-    // Right-click belongs to ORCA's menu: Claude Code would otherwise see it too and paste straight away.
+    // Right-click belongs to Yeacrew's menu: Claude Code would otherwise see it too and paste straight away.
     for (const n of ['mousedown', 'mouseup']) el.addEventListener(n, (e) => e.button === 2 && e.stopPropagation(), true);
     // the right-click menu reads the selection and pastes through this
-    el.orca = { termId: () => tab.termId, selection: () => term.getSelection(), paste: () => (pasteSmart(''), term.focus()) };
+    el.yeacrew = { termId: () => tab.termId, selection: () => term.getSelection(), paste: () => (pasteSmart(''), term.focus()) };
     parking().appendChild(el);
 
     term = new Terminal({
@@ -91,7 +93,7 @@
     // Paste: text as text; copied files (file:// lists) as their paths; an image on the clipboard is saved
     // as a PNG and its path typed in (Claude Code shows it as [Image #n]).
     async function pasteSmart(text) {
-      // the webview's clipboard API often returns nothing here, so ORCA reads the clipboard itself
+      // the webview's clipboard API often returns nothing here, so Yeacrew reads the clipboard itself
       if (!text) {
         try {
           const c = await invoke('clipboard_paste');
@@ -150,7 +152,7 @@
 
     // Ctrl+Shift+C / Ctrl+Shift+V like a normal Linux terminal (plain Ctrl+C stays "interrupt").
     term.attachCustomKeyEventHandler((e) => {
-      // plain Ctrl+V: ORCA pastes (text, copied files, or a clipboard image saved as a file). Sent through,
+      // plain Ctrl+V: Yeacrew pastes (text, copied files, or a clipboard image saved as a file). Sent through,
       // Claude Code would try to read images itself with xclip, which most Linux setups don't have.
       if (e.type === 'keydown' && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && e.code === 'KeyV') {
         e.preventDefault();
@@ -240,7 +242,7 @@
     term.onData((d) => invoke('pty_write', { id, data: d }).catch(() => {}));
 
     function start() {
-      invoke('pty_spawn', { id, cwd: tab.cwd, args: tab.args, cols: term.cols, rows: term.rows }).catch((e) => {
+      invoke('pty_spawn', { id, cwd: tab.cwd, args: tab.args, cols: term.cols, rows: term.rows, provider: tab.provider ?? null, phone: phoneArgs(tab) }).catch((e) => {
         term.write(`\x1b[31mCould not start claude: ${e}\x1b[0m\r\n`);
         markExited(id, null);
       });
@@ -294,17 +296,17 @@
 </script>
 
 <style>
-  :global(.orca-term) {
+  :global(.yeacrew-term) {
     position: absolute;
     inset: 8px 6px 6px 12px;
   }
-  :global(.orca-term.dropping) {
+  :global(.yeacrew-term.dropping) {
     outline: 2px dashed var(--accent);
     outline-offset: 2px;
-    border-radius: 8px;
+    border-radius: var(--r-m);
     background: color-mix(in srgb, var(--accent) 8%, transparent);
   }
-  :global(.orca-term .xterm-viewport) {
+  :global(.yeacrew-term .xterm-viewport) {
     background: transparent !important;
   }
 </style>

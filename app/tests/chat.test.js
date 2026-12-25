@@ -1,8 +1,8 @@
-// Chat view logic: stream-json events → chat items, and the lines ORCA sends back.
+// Chat view logic: stream-json events → chat items, and the lines Yeacrew sends back.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  newChat, applyEvent, fromHistory, addOwnMessage, orcaMessage, toolSummary, toolDiff, resultText, userLine, permLine,
+  newChat, applyEvent, fromHistory, addOwnMessage, ownMessage, toolSummary, toolDiff, resultText, userLine, permLine,
   answerLine, interruptLine, alwaysLabel, filesNote, isImagePath, unwrapPaste,
 } from '../src/lib/chatlogic.js';
 
@@ -71,8 +71,8 @@ test('history: tool results attach to their calls; meta plumbing and empty turns
   assert.deepEqual(c.items.map((i) => i.kind), ['user', 'assistant', 'user']);
   const tool = c.items[1].blocks.find((b) => b.type === 'tool');
   assert.deepEqual([tool.result, tool.done], ['ok', true]);
-  assert.equal(c.items[2].orca.title, 'Handoff delivered');
-  assert.ok(!c.items[2].orca.body.includes('Time now'), 'the time line is hidden');
+  assert.equal(c.items[2].yeacrew.title, 'Handoff delivered');
+  assert.ok(!c.items[2].yeacrew.body.includes('Time now'), 'the time line is hidden');
 });
 
 test('queued messages and stop', () => {
@@ -95,12 +95,12 @@ test('rate limit window is kept', () => {
   assert.deepEqual(c.rate, { util5h: 0.85, resetsAt: 9, util7d: null, resets7d: null });
 });
 
-test('orca messages are recognised', () => {
-  assert.equal(orcaMessage('Budget check: 50% of today').title, 'Budget check');
-  assert.equal(orcaMessage('New posts in your team channel, Dev 2:').title, 'Team posts delivered');
-  assert.equal(orcaMessage('You have about 18k tokens left today — be brief. Please write a handoff note for "Test"').title, 'Asked for a handoff');
-  assert.equal(orcaMessage('Dev 1: what\'s next for your team?').title, 'Team check');
-  assert.equal(orcaMessage('fix the bug please'), null);
+test('yeacrew messages are recognised', () => {
+  assert.equal(ownMessage('Budget check: 50% of today').title, 'Budget check');
+  assert.equal(ownMessage('New posts in your team channel, Dev 2:').title, 'Team posts delivered');
+  assert.equal(ownMessage('You have about 18k tokens left today — be brief. Please write a handoff note for "Test"').title, 'Asked for a handoff');
+  assert.equal(ownMessage('Dev 1: what\'s next for your team?').title, 'Team check');
+  assert.equal(ownMessage('fix the bug please'), null);
 });
 
 test('tool summaries and diffs', () => {
@@ -119,7 +119,7 @@ test('tool summaries and diffs', () => {
   assert.equal(resultText([{ type: 'text', text: 'a' }, { type: 'image' }]), 'a\n[image]');
 });
 
-test('lines ORCA sends', () => {
+test('lines Yeacrew sends', () => {
   const u = JSON.parse(userLine('hi', [{ mediaType: 'image/png', data: 'AAA' }]));
   assert.deepEqual(u.message.content, [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAA' } }, { type: 'text', text: 'hi' }]);
   assert.ok(!userLine('a\nb').includes('\n'), 'one JSON line');
@@ -133,5 +133,5 @@ test('messages typed into a terminal earlier lose their <pasted_content> wrapper
   assert.equal(unwrapPaste('<pasted_content id="4c66">\nNew posts in your team channel, Dev 1:\nhi\n</pasted_content id="4c66">'), 'New posts in your team channel, Dev 1:\nhi');
   assert.equal(unwrapPaste('plain'), 'plain');
   const c = fromHistory(newChat(), [{ type: 'user', message: { role: 'user', content: '\n\n<pasted_content id="84bd">\nHandoff notes for you ("Dev") from other nodes\n</pasted_content id="84bd">' } }]);
-  assert.equal(c.items[0].orca.title, 'Handoff delivered');
+  assert.equal(c.items[0].yeacrew.title, 'Handoff delivered');
 });

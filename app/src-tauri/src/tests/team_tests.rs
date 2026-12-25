@@ -89,7 +89,7 @@ fn unlinking_or_moving_a_session_removes_it_from_the_team() {
 fn channel_posts_and_per_member_read_offsets() {
     let e = setup();
     let path = team_path(e.pid.clone(), s("creative")).unwrap();
-    assert!(path.ends_with(".sandbox/nodes/creative/TEAM.md"));
+    assert!(path.replace('\\', "/").ends_with(".sandbox/nodes/creative/TEAM.md"));
     append_team(e.pid.clone(), s("creative"), s("you"), s("Ideas please")).unwrap();
     let t = read_team(e.pid.clone(), s("creative")).unwrap();
     assert!(t.text.starts_with("## ") && t.text.contains("· from you\n\nIdeas please"));
